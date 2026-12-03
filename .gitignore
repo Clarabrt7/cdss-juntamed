@@ -1,9 +1,11 @@
-# Ambiente Python
+# Ambiente Python / uv
 .venv/
 venv/
 __pycache__/
 *.pyc
 *.pyo
+frontend/node_modules/
+frontend/dist/
 
 # Variáveis de ambiente
 .env

@@ -1,12 +1,21 @@
 [build-system]
-requires = ["setuptools>=68.0"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [project]
 name = "cdss-juntamed"
 version = "0.1.0"
-description = "CDSS-JuntaMed — MVP Clean Architecture"
+description = "CDSS-JuntaMed — MVP Clean Architecture (SQLite/PostgreSQL + React/Vite)"
+readme = "README.md"
 requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31.0",
+    "python-dotenv>=1.0.0",
+]
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.1.0"]
+dev = ["pytest>=8.0.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cdss_juntamed"]
