@@ -4,11 +4,24 @@ import os
 from pathlib import Path
 
 from cdss_juntamed.application import (
+    AbrirAtendimentoUseCase,
+    BuscarDiretrizesUseCase,
+    CalcularSofaUseCase,
+    ConsultarCorpoClinicoUseCase,
+    ConsultarDeliberacoesJuntaUseCase,
+    ConsultarHistoricoPacienteUseCase,
     ConvocarJuntaUseCase,
+    ListarAtendimentosUseCase,
+    ListarAuditoriaEtlUseCase,
     ListarExamesCriticosUseCase,
+    ListarJuntasAtendimentoUseCase,
+    ListarMedicamentosUseCase,
+    ListarPrescricoesUseCase,
     ListarUnidadesUseCase,
     PrescreverComAlertaUseCase,
+    RegistrarExameUseCase,
     SincronizarCnesUseCase,
+    ValidarSessaoJuntaUseCase,
 )
 from cdss_juntamed.controller import CdssController
 from cdss_juntamed.domain import BancoPort
@@ -61,4 +74,17 @@ def build_controller(base_dir: Path | None = None) -> CdssController:
         convocar_junta_uc=ConvocarJuntaUseCase(banco=banco, modelo_ia=modelo_ia),
         prescrever_uc=PrescreverComAlertaUseCase(banco=banco),
         db_backend=db_backend,
+        corpo_clinico_uc=ConsultarCorpoClinicoUseCase(banco=banco),
+        listar_atendimentos_uc=ListarAtendimentosUseCase(banco=banco),
+        abrir_atendimento_uc=AbrirAtendimentoUseCase(banco=banco),
+        historico_paciente_uc=ConsultarHistoricoPacienteUseCase(banco=banco),
+        registrar_exame_uc=RegistrarExameUseCase(banco=banco),
+        calcular_sofa_uc=CalcularSofaUseCase(banco=banco),
+        listar_medicamentos_uc=ListarMedicamentosUseCase(banco=banco),
+        listar_prescricoes_uc=ListarPrescricoesUseCase(banco=banco),
+        listar_juntas_uc=ListarJuntasAtendimentoUseCase(banco=banco),
+        deliberacoes_junta_uc=ConsultarDeliberacoesJuntaUseCase(banco=banco),
+        validar_junta_uc=ValidarSessaoJuntaUseCase(banco=banco),
+        buscar_diretrizes_uc=BuscarDiretrizesUseCase(banco=banco),
+        auditoria_etl_uc=ListarAuditoriaEtlUseCase(banco=banco),
     )

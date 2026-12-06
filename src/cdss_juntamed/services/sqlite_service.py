@@ -54,18 +54,20 @@ class SqliteBancoService:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def listar_exames_criticos(self, hadm_id: int, limite: int = 50) -> list[dict]:
+    def listar_exames_criticos(
+        self, hadm_id: int, limite: int = 50, apenas_anormais: bool = True
+    ) -> list[dict]:
         with self._conectar() as conn:
             rows = conn.execute(
                 """
                 SELECT e.seq_exame, e.itemid, c.item_name, e.valuenum, e.valueuom, e.charttime, e.flag_anormal
                 FROM exame_clinico e
                 JOIN catalogo_exame c ON c.itemid = e.itemid
-                WHERE e.hadm_id = ? AND e.flag_anormal = 1
+                WHERE e.hadm_id = ? AND (? = 0 OR e.flag_anormal = 1)
                 ORDER BY e.charttime DESC
                 LIMIT ?
                 """,
-                (hadm_id, limite),
+                (hadm_id, 1 if apenas_anormais else 0, limite),
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -105,3 +107,73 @@ class SqliteBancoService:
                 (hadm_id, num_registro, posologia, 1 if alerta_renal else 0),
             )
             conn.commit()
+
+    def _nao_suportado_sqlite(self, operacao: str) -> None:
+        raise NotImplementedError(
+            f"Operação '{operacao}' disponível apenas após migração para PostgresBancoService (DB_BACKEND=postgres)."
+        )
+
+    def consultar_corpo_clinico(
+        self, crm: Optional[str] = None, co_cnes: Optional[str] = None, limite: int = 50
+    ) -> list[dict]:
+        self._nao_suportado_sqlite("consultar_corpo_clinico")
+        return []
+
+    def listar_atendimentos(self, limite: int = 50) -> list[dict]:
+        self._nao_suportado_sqlite("listar_atendimentos")
+        return []
+
+    def abrir_atendimento(self, dados: dict) -> dict:
+        self._nao_suportado_sqlite("abrir_atendimento")
+        return {}
+
+    def consultar_historico_paciente(self, subject_id: int) -> Optional[dict]:
+        self._nao_suportado_sqlite("consultar_historico_paciente")
+        return None
+
+    def registrar_exame(self, hadm_id: int, dados: dict) -> dict:
+        self._nao_suportado_sqlite("registrar_exame")
+        return {}
+
+    def calcular_escore_sofa(self, hadm_id: int) -> dict:
+        self._nao_suportado_sqlite("calcular_escore_sofa")
+        return {}
+
+    def listar_medicamentos(
+        self, situacao: Optional[str] = None, limite: int = 50
+    ) -> list[dict]:
+        self._nao_suportado_sqlite("listar_medicamentos")
+        return []
+
+    def listar_prescricoes_atendimento(
+        self, hadm_id: int, limite: int = 50
+    ) -> list[dict]:
+        self._nao_suportado_sqlite("listar_prescricoes_atendimento")
+        return []
+
+    def listar_juntas_atendimento(self, hadm_id: int, limite: int = 50) -> list[dict]:
+        self._nao_suportado_sqlite("listar_juntas_atendimento")
+        return []
+
+    def consultar_deliberacoes_junta(self, id_sessao: int) -> Optional[dict]:
+        self._nao_suportado_sqlite("consultar_deliberacoes_junta")
+        return None
+
+    def validar_sessao_junta(
+        self,
+        id_sessao: int,
+        validado_por_crm: Optional[str] = None,
+        observacao: Optional[str] = None,
+    ) -> Optional[dict]:
+        self._nao_suportado_sqlite("validar_sessao_junta")
+        return None
+
+    def buscar_diretrizes_clinicas(self, termo: str = "") -> list[dict]:
+        self._nao_suportado_sqlite("buscar_diretrizes_clinicas")
+        return []
+
+    def listar_auditoria_etl(
+        self, fonte: Optional[str] = None, limite: int = 50
+    ) -> list[dict]:
+        self._nao_suportado_sqlite("listar_auditoria_etl")
+        return []

@@ -1,3 +1,21 @@
-from .ports import BancoPort, DomainError, FonteWebPort, ModeloIAPort
+from .ports import (
+    BancoPort,
+    BusinessRuleError,
+    ConflictError,
+    DomainError,
+    FonteWebPort,
+    ModeloIAPort,
+    NotFoundError,
+    ValidationError,
+)
 
-__all__ = ["DomainError", "BancoPort", "FonteWebPort", "ModeloIAPort"]
+__all__ = [
+    "DomainError",
+    "ValidationError",
+    "NotFoundError",
+    "BusinessRuleError",
+    "ConflictError",
+    "BancoPort",
+    "FonteWebPort",
+    "ModeloIAPort",
+]
