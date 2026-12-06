@@ -1,0 +1,16 @@
+FROM postgres:16-alpine
+
+ENV POSTGRES_DB=cdss_juntamed \
+    POSTGRES_USER=postgres \
+    POSTGRES_PASSWORD=postgres
+
+COPY sql/01_ddl_tabelas.sql /docker-entrypoint-initdb.d/01_ddl_tabelas.sql
+COPY sql/02_ddl_staging_auditoria.sql /docker-entrypoint-initdb.d/02_ddl_staging_auditoria.sql
+COPY sql/03_indices.sql /docker-entrypoint-initdb.d/03_indices.sql
+COPY sql/04_funcoes_transacoes.sql /docker-entrypoint-initdb.d/04_funcoes_transacoes.sql
+COPY sql/05_seed_inicial.sql /docker-entrypoint-initdb.d/05_seed_inicial.sql
+
+HEALTHCHECK --interval=5s --timeout=5s --retries=10 \
+    CMD pg_isready -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" || exit 1
+
+EXPOSE 5432

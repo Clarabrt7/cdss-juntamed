@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 
 CategoriaRiscoRenal = Literal["BAIXO", "MODERADO", "ALTO"]
@@ -107,7 +107,12 @@ class ExameClinico(BaseModel):
 
 
 class CriarSessaoJunta(BaseModel):
-    hipotese_assistente: str = Field(..., min_length=3, max_length=500)
+    hipotese_assistente: str = Field(
+        ...,
+        min_length=3,
+        max_length=500,
+        validation_alias=AliasChoices("hipotese_assistente", "hipotese"),
+    )
     agentes_ids: list[int] | None = Field(default=None)
 
 
@@ -180,3 +185,128 @@ class EtlAuditLog(BaseModel):
     fonte: str = Field(..., min_length=1, max_length=50)
     registro_bruto: str = Field(...)
     motivo_rejeicao: str = Field(..., min_length=1)
+
+
+# ---------------------------------------------------------------------------
+# Schemas de Response e Contratos Auxiliares HTTP
+# ---------------------------------------------------------------------------
+
+
+class ErroResponse(BaseModel):
+    erro: str
+
+
+class HealthResponse(BaseModel):
+    status: str
+    db_backend: str
+
+
+class ListaUnidadesResponse(BaseModel):
+    unidades: list[UnidadeSaude]
+
+
+class SincronizacaoCnesResponse(BaseModel):
+    unidades_salvas: int = Field(..., ge=0)
+    rejeitadas: int = Field(..., ge=0)
+
+
+class CorpoClinicoItem(BaseModel):
+    crm: str
+    nome_medico: str
+    especialidade: str
+    co_cnes: str
+    no_fantasia: str
+    codigo_municipio: str | None = None
+
+
+class ListaCorpoClinicoResponse(BaseModel):
+    corpo_clinico: list[CorpoClinicoItem]
+
+
+class HistoricoPacienteResponse(BaseModel):
+    paciente: Paciente
+    alergias: list[str] = Field(default_factory=list)
+    atendimentos: list[Atendimento] = Field(default_factory=list)
+
+
+class ListaAtendimentosResponse(BaseModel):
+    atendimentos: list[Atendimento]
+
+
+class RegistrarExameResponse(BaseModel):
+    hadm_id: int = Field(..., gt=0)
+    seq_exame: int = Field(..., gt=0)
+    flag_anormal: bool
+
+
+class ExameCriticoItem(BaseModel):
+    seq_exame: int = Field(..., gt=0)
+    itemid: int = Field(..., gt=0)
+    item_name: str = Field(..., min_length=1, max_length=150)
+    valuenum: float | None = Field(default=None)
+    valueuom: str = Field(default="UNID_NAO_INFORMADA", max_length=30)
+    charttime: datetime
+    flag_anormal: bool = Field(default=False)
+
+
+class ListaExamesCriticosResponse(BaseModel):
+    ok: bool = True
+    exames: list[ExameCriticoItem] = Field(default_factory=list)
+    erro: str | None = None
+
+
+class SofaResponse(BaseModel):
+    hadm_id: int = Field(..., gt=0)
+    escore_sofa: int = Field(..., ge=0, le=24)
+    risco: RiscoDetectado | None = None
+
+
+class ListaMedicamentosResponse(BaseModel):
+    medicamentos: list[Medicamento]
+
+
+class ListaPrescricoesResponse(BaseModel):
+    prescricoes: list[Prescreve]
+
+
+class PrescricaoResponse(BaseModel):
+    ok: bool = True
+    status_prescricao: str | None = None
+    alerta_renal: bool | None = None
+    creatinina: float | None = None
+    mensagem_orientativa: str | None = None
+    erro: str | None = None
+
+
+class ParecerDetalhadoItem(BaseModel):
+    num_parecer: int = Field(..., gt=0)
+    id_agente: int | None = None
+    nome_agente: str
+    tipo_agente: str
+    hipotese_diagnostica: str
+    risco_detectado: RiscoDetectado
+    texto_parecer: str
+    diretrizes: list[DiretrizClinica] = Field(default_factory=list)
+
+
+class SessaoJuntaResponse(BaseModel):
+    sessao: SessaoJunta
+    alerta_vies_ancoragem: bool = False
+    pareceres: list[ParecerDetalhadoItem] = Field(default_factory=list)
+
+
+class ListaSessoesJuntaResponse(BaseModel):
+    sessoes: list[SessaoJunta]
+
+
+class ValidarJuntaRequest(BaseModel):
+    validado_por_crm: str | None = Field(default=None, min_length=1, max_length=20)
+    observacao: str | None = Field(default=None, max_length=500)
+
+
+class ListaDiretrizesResponse(BaseModel):
+    diretrizes: list[DiretrizClinica]
+
+
+class ListaAuditLogResponse(BaseModel):
+    registros: list[EtlAuditLog]
