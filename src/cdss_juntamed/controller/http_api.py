@@ -88,7 +88,10 @@ def _registrar_exception_handlers(app: FastAPI) -> None:
         codigo = _resolver_status_domain_error(exc)
         return JSONResponse(
             status_code=codigo,
-            content=ErroResponse(erro=str(exc)).model_dump(),
+            content=ErroResponse(
+                erro=str(exc),
+                regra=getattr(exc, "rule_code", None),
+            ).model_dump(),
         )
 
     @app.exception_handler(NotImplementedError)
@@ -246,8 +249,14 @@ def criar_app(controller: CdssController) -> FastAPI:
             apenas_anormais=apenas_anormais,
         )
         if not res.get("ok", True):
-            codigo = _resolver_status_domain_error(DomainError(res.get("erro", "")))
+            status_exato = res.pop("_status_code", None)
+            codigo = (
+                status_exato
+                if isinstance(status_exato, int)
+                else _resolver_status_domain_error(DomainError(res.get("erro", "")))
+            )
             return JSONResponse(status_code=codigo, content=res)
+        res.pop("_status_code", None)
         return res
 
     @app.post(
@@ -321,8 +330,14 @@ def criar_app(controller: CdssController) -> FastAPI:
             posologia=body.posologia,
         )
         if not res.get("ok", True):
-            codigo = _resolver_status_domain_error(DomainError(res.get("erro", "")))
+            status_exato = res.pop("_status_code", None)
+            codigo = (
+                status_exato
+                if isinstance(status_exato, int)
+                else _resolver_status_domain_error(DomainError(res.get("erro", "")))
+            )
             return JSONResponse(status_code=codigo, content=res)
+        res.pop("_status_code", None)
         return res
 
     # -----------------------------------------------------------------------
@@ -333,6 +348,7 @@ def criar_app(controller: CdssController) -> FastAPI:
         "/api/atendimentos/{hadm_id}/junta",
         tags=["Junta Médica e Diretrizes"],
         status_code=status.HTTP_200_OK,
+        response_model=SessaoJuntaResponse,
     )
     def convocar_junta(
         body: CriarSessaoJunta,

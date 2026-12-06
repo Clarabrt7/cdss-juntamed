@@ -118,7 +118,12 @@ class CdssController:
                 ),
             }
         except DomainError as exc:
-            return {"ok": False, "erro": str(exc)}
+            return {
+                "ok": False,
+                "erro": str(exc),
+                "regra": exc.rule_code,
+                "_status_code": exc.status_code,
+            }
 
     def registrar_exame(self, hadm_id: int, dados: dict) -> dict:
         uc = self._exigir_uc(self._registrar_exame_uc, "registrar_exame_uc")
@@ -185,4 +190,9 @@ class CdssController:
         try:
             return {"ok": True, **self._prescrever_uc.executar(hadm_id, num_registro, posologia)}
         except DomainError as exc:
-            return {"ok": False, "erro": str(exc)}
+            return {
+                "ok": False,
+                "erro": str(exc),
+                "regra": exc.rule_code,
+                "_status_code": exc.status_code,
+            }

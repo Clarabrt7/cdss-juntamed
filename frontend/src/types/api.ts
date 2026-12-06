@@ -35,6 +35,9 @@ export interface PrescricaoResponse {
   status_prescricao?: string;
   alerta_renal?: boolean;
   creatinina?: number | null;
+  nome_produto?: string | null;
+  categoria_risco_renal?: 'BAIXO' | 'MODERADO' | 'ALTO' | null;
   mensagem_orientativa?: string | null;
   erro?: string;
+  regra?: string | null;
 }

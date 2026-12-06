@@ -73,6 +73,7 @@ class Atendimento(BaseModel):
         default="ADMISSAO HOSPITALAR", min_length=5, max_length=500
     )
     escore_sofa: int = Field(default=0, ge=0, le=24)
+    tempo_permanencia_horas: float | None = Field(default=None, ge=0.0)
 
 
 # Catálogo e Exames Clínicos (3FN / Regra R4)
@@ -194,6 +195,7 @@ class EtlAuditLog(BaseModel):
 
 class ErroResponse(BaseModel):
     erro: str
+    regra: str | None = None
 
 
 class HealthResponse(BaseModel):
@@ -253,12 +255,14 @@ class ListaExamesCriticosResponse(BaseModel):
     ok: bool = True
     exames: list[ExameCriticoItem] = Field(default_factory=list)
     erro: str | None = None
+    regra: str | None = None
 
 
 class SofaResponse(BaseModel):
     hadm_id: int = Field(..., gt=0)
     escore_sofa: int = Field(..., ge=0, le=24)
     risco: RiscoDetectado | None = None
+    subescores: dict[str, int] = Field(default_factory=dict)
 
 
 class ListaMedicamentosResponse(BaseModel):
@@ -274,8 +278,11 @@ class PrescricaoResponse(BaseModel):
     status_prescricao: str | None = None
     alerta_renal: bool | None = None
     creatinina: float | None = None
+    nome_produto: str | None = None
+    categoria_risco_renal: CategoriaRiscoRenal | None = None
     mensagem_orientativa: str | None = None
     erro: str | None = None
+    regra: str | None = None
 
 
 class ParecerDetalhadoItem(BaseModel):
@@ -293,6 +300,7 @@ class SessaoJuntaResponse(BaseModel):
     sessao: SessaoJunta
     alerta_vies_ancoragem: bool = False
     pareceres: list[ParecerDetalhadoItem] = Field(default_factory=list)
+    modo_ia: str | None = None
 
 
 class ListaSessoesJuntaResponse(BaseModel):

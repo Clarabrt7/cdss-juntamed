@@ -1,42 +1,14 @@
-"""Contratos e exceções base da camada Domain."""
+"""Contratos (Ports) da camada Domain."""
 
 from typing import Optional, Protocol
 
-
-class DomainError(Exception):
-    """Erro base de domínio."""
-
-    def __init__(self, message: str = "", status_code: Optional[int] = None) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-
-
-class ValidationError(DomainError):
-    """Erro de validação de entrada/invariante de domínio (HTTP 400)."""
-
-    def __init__(self, message: str = "") -> None:
-        super().__init__(message, status_code=400)
-
-
-class NotFoundError(DomainError):
-    """Entidade não encontrada no repositório (HTTP 404)."""
-
-    def __init__(self, message: str = "") -> None:
-        super().__init__(message, status_code=404)
-
-
-class BusinessRuleError(DomainError):
-    """Violação de regra clínica/negócio R1–R8 (HTTP 409)."""
-
-    def __init__(self, message: str = "") -> None:
-        super().__init__(message, status_code=409)
-
-
-class ConflictError(DomainError):
-    """Conflito de estado/unicidade no repositório (HTTP 409)."""
-
-    def __init__(self, message: str = "") -> None:
-        super().__init__(message, status_code=409)
+from .exceptions import (
+    BusinessRuleError,
+    ConflictError,
+    DomainError,
+    NotFoundError,
+    ValidationError,
+)
 
 
 class BancoPort(Protocol):
@@ -68,6 +40,16 @@ class BancoPort(Protocol):
     ) -> list[dict]: ...
 
     # FN-06, FN-08 e validação da junta
+    def obter_contexto_junta(
+        self, hadm_id: int, agentes_ids: Optional[list[int]] = None
+    ) -> dict: ...
+    def registrar_sessao_junta(
+        self,
+        hadm_id: int,
+        status_sessao: str,
+        indice_discordancia: float,
+        pareceres: list[dict],
+    ) -> dict: ...
     def listar_juntas_atendimento(
         self, hadm_id: int, limite: int = 50
     ) -> list[dict]: ...
@@ -91,6 +73,9 @@ class BancoPort(Protocol):
     def registrar_prescricao(
         self, hadm_id: int, num_registro: str, posologia: str, alerta_renal: bool
     ) -> None: ...
+    def prescrever_com_alerta_atomico(
+        self, hadm_id: int, num_registro: str, posologia: str
+    ) -> dict: ...
 
     # FN-09
     def buscar_diretrizes_clinicas(self, termo: str = "") -> list[dict]: ...
@@ -98,10 +83,28 @@ class BancoPort(Protocol):
     # FN-10
     def calcular_escore_sofa(self, hadm_id: int) -> dict: ...
 
-    # Auditoria ETL
+    # Auditoria e Staging ETL (contratos prontos para ingestão de dados externos)
     def listar_auditoria_etl(
         self, fonte: Optional[str] = None, limite: int = 50
     ) -> list[dict]: ...
+    def registrar_auditoria_etl(self, fonte: str, rejeicoes: list[dict]) -> int: ...
+    def ingerir_lote_cnes_staging(
+        self,
+        unidades: list[dict],
+        medicos: list[dict],
+        lotacoes: list[dict],
+        rejeicoes: list[dict],
+    ) -> dict: ...
+    def ingerir_lote_anvisa_staging(
+        self, medicamentos: list[dict], rejeicoes: list[dict]
+    ) -> dict: ...
+    def ingerir_lote_mimic_staging(
+        self,
+        pacientes: list[dict],
+        atendimentos: list[dict],
+        exames: list[dict],
+        rejeicoes: list[dict],
+    ) -> dict: ...
 
 
 class FonteWebPort(Protocol):
@@ -111,6 +114,26 @@ class FonteWebPort(Protocol):
 
 
 class ModeloIAPort(Protocol):
-    """Contrato do modelo de IA."""
+    """Contrato do modelo de IA (Groq / Fallback determinístico)."""
 
-    def gerar_parecer(self, hadm_id: int, hipotese: str, exames: list[dict]) -> dict: ...
+    def gerar_parecer(
+        self,
+        hadm_id: int,
+        hipotese: str,
+        exames: list[dict],
+        alergias: Optional[list[str]] = None,
+        agentes: Optional[list[dict]] = None,
+        diretrizes: Optional[list[dict]] = None,
+    ) -> dict: ...
+
+
+__all__ = [
+    "DomainError",
+    "ValidationError",
+    "NotFoundError",
+    "BusinessRuleError",
+    "ConflictError",
+    "BancoPort",
+    "FonteWebPort",
+    "ModeloIAPort",
+]

@@ -1,25 +1,52 @@
 """Casos de uso da camada Application."""
 
-from typing import Optional
+from datetime import datetime
+import json
+from typing import Any, Optional
 
 from cdss_juntamed.domain import (
     BancoPort,
     BusinessRuleError,
+    CoCnes,
+    Crm,
+    DomainError,
     FonteWebPort,
     ModeloIAPort,
+    MotivoAdmissao,
     NotFoundError,
+    NumRegistroAnvisa,
+    RiscoDetectado,
+    StatusSessao,
+    UnidadeSaude,
     ValidationError,
+    avaliar_flag_anormal,
+    calcular_indice_discordancia,
+    validar_id_positivo,
+)
+
+from .dtos import (
+    AbrirAtendimentoInputDTO,
+    PrescreverInputDTO,
+    RegistrarExameInputDTO,
+    SincronizacaoCnesOutputDTO,
 )
 
 
-def _validar_id_positivo(valor: int, campo: str) -> None:
-    if valor <= 0:
-        raise ValidationError(f"{campo} deve ser maior que zero.")
-
-
-def _validar_limite(limite: int, maximo: int = 100) -> None:
-    if not (1 <= limite <= maximo):
+def _validar_limite(limite: int, maximo: int = 100) -> int:
+    if isinstance(limite, bool) or not isinstance(limite, int) or not (1 <= limite <= maximo):
         raise ValidationError(f"limite deve estar entre 1 e {maximo}.")
+    return limite
+
+
+def _parse_datetime_opcional(valor: Any) -> Optional[datetime]:
+    if valor is None:
+        return None
+    if isinstance(valor, datetime):
+        return valor.replace(tzinfo=None) if valor.tzinfo is not None else valor
+    if isinstance(valor, str) and valor.strip():
+        dt = datetime.fromisoformat(valor.strip().replace("Z", "+00:00"))
+        return dt.replace(tzinfo=None) if dt.tzinfo is not None else dt
+    return None
 
 
 class SincronizarCnesUseCase:
@@ -30,21 +57,32 @@ class SincronizarCnesUseCase:
     def executar(self) -> dict:
         brutos = self._fonte_web.buscar_unidades_cnes()
         validas: list[dict] = []
-        rejeitadas = 0
+        rejeicoes: list[dict] = []
         for item in brutos:
             co_cnes = str(item.get("co_cnes") or "").strip()
             nome = (item.get("no_fantasia") or item.get("nome_razao_social") or "").strip()
-            if not co_cnes or not nome:
-                rejeitadas += 1
-                continue
-            validas.append(
-                {
-                    "co_cnes": co_cnes,
-                    "no_fantasia": nome[:200],
-                    "codigo_municipio": str(item.get("codigo_municipio") or "").strip() or None,
-                }
-            )
-        return {"unidades_salvas": self._banco.salvar_unidades(validas), "rejeitadas": rejeitadas}
+            cod_mun = str(item.get("codigo_municipio") or "").strip() or None
+            try:
+                unidade = UnidadeSaude(
+                    co_cnes=co_cnes,
+                    no_fantasia=nome[:200],
+                    codigo_municipio=cod_mun,
+                )
+                validas.append(unidade.to_dict())
+            except DomainError as exc:
+                rejeicoes.append(
+                    {
+                        "registro_bruto": json.dumps(item, ensure_ascii=False, default=str),
+                        "motivo_rejeicao": str(exc),
+                    }
+                )
+        if rejeicoes:
+            self._banco.registrar_auditoria_etl("CNES", rejeicoes)
+        salvas = self._banco.salvar_unidades(validas)
+        return SincronizacaoCnesOutputDTO(
+            unidades_salvas=salvas,
+            rejeitadas=len(rejeicoes),
+        ).to_dict()
 
 
 class ListarUnidadesUseCase:
@@ -67,8 +105,8 @@ class ConsultarCorpoClinicoUseCase:
         limite: int = 50,
     ) -> list[dict]:
         _validar_limite(limite)
-        crm_limpo = crm.strip() if crm else None
-        cnes_limpo = co_cnes.strip() if co_cnes else None
+        crm_limpo = Crm(crm).valor if crm and crm.strip() else None
+        cnes_limpo = CoCnes(co_cnes).valor if co_cnes and co_cnes.strip() else None
         return self._banco.consultar_corpo_clinico(
             crm=crm_limpo,
             co_cnes=cnes_limpo,
@@ -90,23 +128,24 @@ class AbrirAtendimentoUseCase:
         self._banco = banco
 
     def executar(self, dados: dict) -> dict:
-        subject_id = int(dados.get("subject_id") or 0)
-        _validar_id_positivo(subject_id, "subject_id")
-        crm = str(dados.get("crm") or "").strip()
-        co_cnes = str(dados.get("co_cnes") or "").strip()
-        motivo = str(dados.get("motivo_admissao") or "").strip()
-        if not crm or not co_cnes:
-            raise ValidationError("crm e co_cnes são obrigatórios.")
-        if len(motivo) < 5:
-            raise ValidationError("motivo_admissao deve ter ao menos 5 caracteres.")
-        payload = {
-            **dados,
-            "subject_id": subject_id,
-            "crm": crm,
-            "co_cnes": co_cnes,
-            "motivo_admissao": motivo,
-        }
-        return self._banco.abrir_atendimento(payload)
+        subject_id = validar_id_positivo(int(dados.get("subject_id") or 0), "subject_id")
+        crm_vo = Crm(str(dados.get("crm") or ""))
+        cnes_vo = CoCnes(str(dados.get("co_cnes") or ""))
+        motivo_vo = MotivoAdmissao(str(dados.get("motivo_admissao") or ""))
+        hadm_id_raw = dados.get("hadm_id")
+        hadm_id = (
+            validar_id_positivo(int(hadm_id_raw), "hadm_id")
+            if hadm_id_raw is not None
+            else None
+        )
+        dto = AbrirAtendimentoInputDTO(
+            subject_id=subject_id,
+            crm=crm_vo.valor,
+            co_cnes=cnes_vo.valor,
+            motivo_admissao=motivo_vo.valor,
+            hadm_id=hadm_id,
+        )
+        return self._banco.abrir_atendimento(dto.to_dict())
 
 
 class ConsultarHistoricoPacienteUseCase:
@@ -114,11 +153,25 @@ class ConsultarHistoricoPacienteUseCase:
         self._banco = banco
 
     def executar(self, subject_id: int) -> dict:
-        _validar_id_positivo(subject_id, "subject_id")
+        validar_id_positivo(subject_id, "subject_id")
         historico = self._banco.consultar_historico_paciente(subject_id)
         if historico is None:
-            raise NotFoundError(f"Paciente {subject_id} não encontrado.")
-        return historico
+            raise NotFoundError(f"Paciente {subject_id} não encontrado.", rule_code="R2")
+
+        atendimentos_enriquecidos: list[dict] = []
+        for item in historico.get("atendimentos", []):
+            admit = _parse_datetime_opcional(item.get("admittime"))
+            disch = _parse_datetime_opcional(item.get("dischtime"))
+            horas: Optional[float] = None
+            if admit is not None and disch is not None and disch >= admit:
+                horas = round((disch - admit).total_seconds() / 3600.0, 2)
+            atendimentos_enriquecidos.append({**item, "tempo_permanencia_horas": horas})
+
+        return {
+            "paciente": historico["paciente"],
+            "alergias": historico.get("alergias", []),
+            "atendimentos": atendimentos_enriquecidos,
+        }
 
 
 class ListarExamesCriticosUseCase:
@@ -128,8 +181,8 @@ class ListarExamesCriticosUseCase:
     def executar(
         self, hadm_id: int, limite: int = 50, apenas_anormais: bool = True
     ) -> list[dict]:
-        if hadm_id <= 0 or not (1 <= limite <= 100):
-            raise ValidationError("hadm_id deve ser > 0 e limite entre 1 e 100.")
+        validar_id_positivo(hadm_id, "hadm_id")
+        _validar_limite(limite)
         return self._banco.listar_exames_criticos(
             hadm_id=hadm_id,
             limite=limite,
@@ -142,10 +195,26 @@ class RegistrarExameUseCase:
         self._banco = banco
 
     def executar(self, hadm_id: int, dados: dict) -> dict:
-        _validar_id_positivo(hadm_id, "hadm_id")
-        itemid = int(dados.get("itemid") or 0)
-        _validar_id_positivo(itemid, "itemid")
-        return self._banco.registrar_exame(hadm_id=hadm_id, dados=dados)
+        validar_id_positivo(hadm_id, "hadm_id")
+        itemid = validar_id_positivo(int(dados.get("itemid") or 0), "itemid")
+        valuenum_raw = dados.get("valuenum")
+        valuenum = float(valuenum_raw) if valuenum_raw is not None else None
+        flag_informada = dados.get("flag_anormal")
+        flag_anormal = (
+            bool(flag_informada)
+            if flag_informada is not None
+            else avaliar_flag_anormal(itemid, valuenum)
+        )
+        dto = RegistrarExameInputDTO(
+            hadm_id=hadm_id,
+            itemid=itemid,
+            item_name=str(dados.get("item_name") or "").strip() or None,
+            valuenum=valuenum,
+            valueuom=str(dados.get("valueuom") or "").strip() or "UNID_NAO_INFORMADA",
+            charttime=_parse_datetime_opcional(dados.get("charttime")),
+            flag_anormal=flag_anormal,
+        )
+        return self._banco.registrar_exame(hadm_id=hadm_id, dados=dto.to_dict())
 
 
 class CalcularSofaUseCase:
@@ -153,7 +222,7 @@ class CalcularSofaUseCase:
         self._banco = banco
 
     def executar(self, hadm_id: int) -> dict:
-        _validar_id_positivo(hadm_id, "hadm_id")
+        validar_id_positivo(hadm_id, "hadm_id")
         return self._banco.calcular_escore_sofa(hadm_id)
 
 
@@ -174,7 +243,7 @@ class ListarPrescricoesUseCase:
         self._banco = banco
 
     def executar(self, hadm_id: int, limite: int = 50) -> list[dict]:
-        _validar_id_positivo(hadm_id, "hadm_id")
+        validar_id_positivo(hadm_id, "hadm_id")
         _validar_limite(limite)
         return self._banco.listar_prescricoes_atendimento(hadm_id=hadm_id, limite=limite)
 
@@ -190,15 +259,117 @@ class ConvocarJuntaUseCase:
         hipotese: str,
         agentes_ids: Optional[list[int]] = None,
     ) -> dict:
-        _validar_id_positivo(hadm_id, "hadm_id")
-        if not (hipotese or "").strip():
-            raise ValidationError("Hipótese diagnóstica é obrigatória.")
-        if agentes_ids is not None and len(agentes_ids) < 2:
-            raise BusinessRuleError("R6: selecione ao menos 2 agentes para a Junta.")
-        exames = self._banco.listar_exames_criticos(hadm_id=hadm_id, limite=20)
-        return self._modelo_ia.gerar_parecer(
-            hadm_id=hadm_id, hipotese=hipotese.strip(), exames=exames
+        validar_id_positivo(hadm_id, "hadm_id")
+        hipotese_limpa = (hipotese or "").strip()
+        if len(hipotese_limpa) < 3:
+            raise ValidationError(
+                "Hipótese diagnóstica é obrigatória (mínimo 3 caracteres)."
+            )
+        if agentes_ids is not None:
+            agentes_unicos = list(dict.fromkeys(int(a) for a in agentes_ids))
+            if len(agentes_unicos) < 2:
+                raise BusinessRuleError(
+                    "selecione ao menos 2 agentes para a Junta.",
+                    rule_code="R6",
+                )
+            agentes_ids = agentes_unicos
+
+        contexto = self._banco.obter_contexto_junta(
+            hadm_id=hadm_id,
+            agentes_ids=agentes_ids,
         )
+        agentes_disponiveis = {int(a["id_agente"]) for a in contexto.get("agentes", [])}
+        diretrizes_disponiveis = {
+            int(d["id_diretriz"]) for d in contexto.get("diretrizes", [])
+        }
+        if len(agentes_disponiveis) < 2:
+            raise BusinessRuleError(
+                "mínimo de 2 agentes cadastrados/selecionados é obrigatório para a Junta.",
+                rule_code="R6",
+            )
+
+        resposta_ia = self._modelo_ia.gerar_parecer(
+            hadm_id=hadm_id,
+            hipotese=hipotese_limpa,
+            exames=contexto.get("exames", []),
+            alergias=contexto.get("alergias", []),
+            agentes=contexto.get("agentes", []),
+            diretrizes=contexto.get("diretrizes", []),
+        )
+
+        pareceres_brutos = (
+            resposta_ia.get("pareceres") if isinstance(resposta_ia, dict) else None
+        )
+        if not isinstance(pareceres_brutos, list) or len(pareceres_brutos) < 2:
+            raise BusinessRuleError(
+                "o modelo de IA deve retornar ao menos 2 pareceres.",
+                rule_code="R6",
+            )
+
+        pareceres_validos: list[dict] = []
+        for idx, item in enumerate(pareceres_brutos, start=1):
+            id_agente = int(item.get("id_agente") or 0)
+            if id_agente not in agentes_disponiveis:
+                raise BusinessRuleError(
+                    f"parecer {idx} referencia agente {id_agente} inexistente.",
+                    rule_code="R6",
+                )
+            texto = str(item.get("texto_parecer") or "").strip()
+            hip_agente = str(item.get("hipotese_diagnostica") or "").strip()
+            if not texto or not hip_agente:
+                raise ValidationError(
+                    f"Parecer {idx} deve informar hipotese_diagnostica e texto_parecer."
+                )
+            risco_raw = str(item.get("risco_detectado") or "").strip().upper()
+            try:
+                risco_enum = RiscoDetectado(risco_raw)
+            except ValueError as exc:
+                raise ValidationError(
+                    f"Risco inválido '{risco_raw}' no parecer {idx}."
+                ) from exc
+
+            diretrizes_raw = item.get("diretrizes_ids") or []
+            diretrizes_ids = [int(d) for d in dict.fromkeys(diretrizes_raw)]
+            if not diretrizes_ids or any(
+                d not in diretrizes_disponiveis for d in diretrizes_ids
+            ):
+                raise BusinessRuleError(
+                    f"parecer {idx} sem diretriz clínica válida cadastrada (anti-alucinação).",
+                    rule_code="R7",
+                )
+
+            pareceres_validos.append(
+                {
+                    "id_agente": id_agente,
+                    "hipotese_diagnostica": hip_agente[:200],
+                    "risco_detectado": risco_enum.value,
+                    "texto_parecer": texto,
+                    "diretrizes_ids": diretrizes_ids,
+                }
+            )
+
+        indice_discordancia, alerta_vies = calcular_indice_discordancia(
+            hipotese_assistente=hipotese_limpa,
+            pareceres=pareceres_validos,
+        )
+        risco_elevado = any(
+            p["risco_detectado"] in (RiscoDetectado.ALTO.value, RiscoDetectado.CRITICO.value)
+            for p in pareceres_validos
+        )
+        status_sessao = (
+            StatusSessao.REQUER_VALIDACAO_MEDICA.value
+            if (alerta_vies or risco_elevado)
+            else StatusSessao.CONCLUIDA.value
+        )
+
+        sessao_persistida = self._banco.registrar_sessao_junta(
+            hadm_id=hadm_id,
+            status_sessao=status_sessao,
+            indice_discordancia=indice_discordancia,
+            pareceres=pareceres_validos,
+        )
+        sessao_persistida["modo_ia"] = resposta_ia.get("modo_ia", "desconhecido")
+        return sessao_persistida
 
 
 class ListarJuntasAtendimentoUseCase:
@@ -206,7 +377,7 @@ class ListarJuntasAtendimentoUseCase:
         self._banco = banco
 
     def executar(self, hadm_id: int, limite: int = 50) -> list[dict]:
-        _validar_id_positivo(hadm_id, "hadm_id")
+        validar_id_positivo(hadm_id, "hadm_id")
         _validar_limite(limite)
         return self._banco.listar_juntas_atendimento(hadm_id=hadm_id, limite=limite)
 
@@ -216,7 +387,7 @@ class ConsultarDeliberacoesJuntaUseCase:
         self._banco = banco
 
     def executar(self, id_sessao: int) -> dict:
-        _validar_id_positivo(id_sessao, "id_sessao")
+        validar_id_positivo(id_sessao, "id_sessao")
         sessao = self._banco.consultar_deliberacoes_junta(id_sessao)
         if sessao is None:
             raise NotFoundError(f"Sessão de junta {id_sessao} não encontrada.")
@@ -233,11 +404,16 @@ class ValidarSessaoJuntaUseCase:
         validado_por_crm: Optional[str] = None,
         observacao: Optional[str] = None,
     ) -> dict:
-        _validar_id_positivo(id_sessao, "id_sessao")
+        validar_id_positivo(id_sessao, "id_sessao")
+        crm_limpo = (
+            Crm(validado_por_crm).valor
+            if validado_por_crm and validado_por_crm.strip()
+            else None
+        )
         sessao = self._banco.validar_sessao_junta(
             id_sessao=id_sessao,
-            validado_por_crm=validado_por_crm,
-            observacao=observacao,
+            validado_por_crm=crm_limpo,
+            observacao=observacao.strip() if observacao else None,
         )
         if sessao is None:
             raise NotFoundError(f"Sessão de junta {id_sessao} não encontrada.")
@@ -267,30 +443,19 @@ class PrescreverComAlertaUseCase:
         self._banco = banco
 
     def executar(self, hadm_id: int, num_registro: str, posologia: str) -> dict:
-        _validar_id_positivo(hadm_id, "hadm_id")
-        if not (posologia or "").strip():
-            raise ValidationError("Posologia é obrigatória.")
-        med = self._banco.buscar_medicamento(num_registro.strip().upper())
-        if med is None:
-            raise NotFoundError(f"Medicamento {num_registro} não encontrado.")
-        if med["situacao_registro"] != "VALIDO":
-            raise BusinessRuleError(f"R8: medicamento {num_registro} não está VALIDO.")
+        validar_id_positivo(hadm_id, "hadm_id")
+        reg_vo = NumRegistroAnvisa(num_registro)
+        posologia_limpa = (posologia or "").strip()
+        if not (1 <= len(posologia_limpa) <= 200):
+            raise ValidationError("Posologia é obrigatória (1 a 200 caracteres).")
 
-        creatinina = self._banco.buscar_ultima_creatinina(hadm_id)
-        alerta = bool(
-            med["categoria_risco_renal"] in ("MODERADO", "ALTO")
-            and creatinina is not None
-            and creatinina > 1.5
+        dto = PrescreverInputDTO(
+            hadm_id=hadm_id,
+            num_registro=reg_vo.valor,
+            posologia=posologia_limpa,
         )
-        self._banco.registrar_prescricao(hadm_id, med["num_registro"], posologia.strip(), alerta)
-        mensagem = (
-            f"ALERTA RENAL: risco {med['categoria_risco_renal']} com creatinina {creatinina:.2f} mg/dL (> 1.5)."
-            if alerta and creatinina is not None
-            else "Prescrição liberada sem alerta renal."
+        return self._banco.prescrever_com_alerta_atomico(
+            hadm_id=dto.hadm_id,
+            num_registro=dto.num_registro,
+            posologia=dto.posologia,
         )
-        return {
-            "status_prescricao": "GRAVADA",
-            "alerta_renal": alerta,
-            "creatinina": creatinina,
-            "mensagem_orientativa": mensagem,
-        }

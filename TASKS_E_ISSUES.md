@@ -1,6 +1,6 @@
 # Roadmap, Épicos, Issues e Tasks — CDSS-JuntaMed
 
-Documento consolidado com tudo o que falta no repositório **CDSS-JuntaMed** para sair do MVP atual até o **estado final e primoroso** — cobrindo engenharia de software (backend Clean Architecture, ETL com staging, Junta Multiagente com IA, FastAPI, persistência exclusiva em PostgreSQL 16 via Docker, frontend clínico React/TS, testes e CI) e os requisitos da **Entrega 3 (`docs/entrega_3.pdf`)**.
+Documento consolidado com o acompanhamento de implementação do repositório **CDSS-JuntaMed** até o **estado final** — cobrindo backend Clean Architecture, ETL com staging, Junta Multiagente com IA, FastAPI, persistência exclusiva em PostgreSQL 16 via Docker, frontend clínico React/TS e os requisitos da **Entrega 3 (`docs/entrega_3.pdf`)**.
 
 ---
 
@@ -8,14 +8,13 @@ Documento consolidado com tudo o que falta no repositório **CDSS-JuntaMed** par
 
 | Camada / Área | O que já existe hoje | Lacunas identificadas |
 | :--- | :--- | :--- |
-| **SQL / DDL (`sql/`)** | DDL 3FN (`unidade_saude`, `medico`, `lota`, `paciente`, `paciente_alergia`, `atendimento`, `catalogo_exame`, `exame_clinico`, `sessao_junta`, `agente_ia`, `parecer_agente`, `diretriz_clinica`, `fundamenta`, `medicamento`, `prescreve`), staging `stg_*`, `etl_audit_log`, índices, funções PL/pgSQL (`FN-01`..`FN-10`), trigger `DEFERRABLE` `R7` e Docker (`Dockerfile.postgres` + `docker-compose.yml`). | `FN-10` no SQL usa fórmula simplificada (`LEAST(24, v_anormais * 2)`); tabelas clínicas (`atendimento`, `exame_clinico`, `medicamento`, `medico`, `lota`, `paciente`) aguardam carga das fontes públicas via ETL/staging. |
-| **Domain (`src/cdss_juntamed/domain/`)** | Exceções (`DomainError`, `ValidationError`, `NotFoundError`, `BusinessRuleError`, `ConflictError`) e os contratos `BancoPort`, `FonteWebPort`, `ModeloIAPort` atualizados para `FN-01`..`FN-10`. | Faltam Entidades, Value Objects, validações de domínio (`idade 0..130`, `CRM`, `co_cnes`, `num_registro`, `escore_sofa 0..24`), exceções especializadas em `domain/exceptions.py` com código da regra `R1–R8` e tipagem de `BancoPort` sem `dict`s crus. |
-| **Application (`src/cdss_juntamed/application/`)** | Casos de uso base para `FN-01`..`FN-10`, listagens clínicas, validação de junta e auditoria ETL (`use_cases.py`). | Faltam DTOs tipados (`dtos.py`), atomicidade única em `PrescreverComAlertaUseCase` (`FN-07`), cálculo determinístico do escore SOFA (`FN-10`), persistência/cálculo de discordância (`> 60%`) em `ConvocarJuntaUseCase` (`FN-06`) e enforcement completo das regras `R1–R8`. |
-| **Services / ETL (`src/cdss_juntamed/services/`)** | `PostgresBancoService` (implementando `BancoPort` exclusivamente via PostgreSQL / `psycopg`), `CnesWebService` (apenas estabelecimentos, sem staging), `ModeloIAServiceStub` (lança `NotImplementedError`). | Faltam: ETL via `stg_*` + `etl_audit_log`, carga de corpo clínico CNES (`medico`/`lota`), ETL ANVISA, ETL MIMIC-IV Demo, script `scripts/carregar_dados.py`, integração Groq Free + fallback determinístico e atomicidade única `FOR SHARE` em `FN-07`. |
-| **Controller / API (`src/cdss_juntamed/controller/`)** | `CdssController`, schemas Pydantic v2 (`schemas.py`) e aplicação **FastAPI** (`http_api.py` + `uvicorn`, Swagger `/docs` e handlers globais de erro). | Falta endpoint `POST /api/etl/carregar` (após Épico 2) e preservar o tipo exato de `DomainError` em `CdssController.listar_exames_criticos` e `CdssController.prescrever`. |
-| **Frontend (`frontend/src/`)** | `App.tsx`, `ArchitectureDiagram.tsx`, `apiClient.ts` e `types/api.ts` com formulário básico de teste apontando para PostgreSQL. | Interface ainda exibe `JSON.stringify` bruto, `hadm_id` fixo, botão stub da Junta, sem fluxo clínico de seleção de atendimento, sem badge SOFA, sem cards de pareceres/discordância/CONITEC, sem visualização de alergias/prescrições/auditoria ETL. |
-| **Testes, Qualidade e CI** | Nenhum arquivo de teste (`tests/` inexistente), sem CI. | Faltam testes unitários e de integração PostgreSQL (`pytest`), lint/type-check (`ruff`, `mypy`) e pipeline automatizado. |
-| **Entrega 3 (`docs/entrega_3.pdf`)** | `docs/Entrega 1 e 2 ja feitas - Banco de Dados.pdf` (Etapas 1–3). | Faltam: correções e histórico no PDF das Etapas 1–3, Diagrama Chen legível no PDF, Etapa 4 (Itens 11–13), `LEIAME.md` validado em máquina limpa, `.zip` limpo com script de carga e slides PDF (10 min). |
+| **SQL / DDL (`sql/`)** | DDL 3FN (`unidade_saude`, `medico`, `lota`, `paciente`, `paciente_alergia`, `atendimento`, `catalogo_exame`, `exame_clinico`, `sessao_junta`, `agente_ia`, `parecer_agente`, `diretriz_clinica`, `fundamenta`, `medicamento`, `prescreve`), staging `stg_*`, `etl_audit_log`, índices, funções PL/pgSQL (`FN-01`..`FN-10` com SOFA clínico determinístico em `FN-10` e `CLOCK_TIMESTAMP()` em `FN-07`), trigger `DEFERRABLE` `R7` e Docker (`Dockerfile.postgres` + `docker-compose.yml`). | Tabelas clínicas (`atendimento`, `exame_clinico`, `medicamento`, `medico`, `lota`, `paciente`) aguardam carga das fontes públicas via ETL/staging. |
+| **Domain (`src/cdss_juntamed/domain/`)** | Entidades (`entities.py`), Value Objects e Enums (`value_objects.py`), exceções com código `R1–R8` (`exceptions.py`), motores determinísticos (`clinical_scores.py` com SOFA 0–24, flags e discordância `> 60%`) e contratos fechados (`ports.py`). | Camada concluída. |
+| **Application (`src/cdss_juntamed/application/`)** | DTOs tipados (`dtos.py`) e todos os casos de uso (`use_cases.py`), incluindo `FN-03` com `tempo_permanencia_horas`, `FN-07` atômico via `FOR SHARE`, e `FN-06` com validação `R5–R7`, índice de discordância e persistência ACID. | Camada concluída (aguarda apenas integração do ETL externo e do modelo IA no `container.py`). |
+| **Services / ETL (`src/cdss_juntamed/services/`)** | `PostgresBancoService` completo (20+ métodos, incluindo `prescrever_com_alerta_atomico`, `registrar_sessao_junta` e métodos `ingerir_lote_*_staging` + `registrar_auditoria_etl`), `CnesWebService` (estabelecimentos) e `ModeloIAServiceStub` (com contrato completo). | Faltam (frente da outra pessoa): corpo clínico CNES (`medico`/`lota`), `anvisa_etl_service.py`, `mimic_etl_service.py`, `scripts/carregar_dados.py` e `GroqModeloIAService` + fallback determinístico. |
+| **Controller / API (`src/cdss_juntamed/controller/`)** | `CdssController`, schemas Pydantic v2 (`schemas.py`) e aplicação **FastAPI** (`http_api.py` + `uvicorn`, Swagger `/docs` e handlers globais preservando `status_code` e `regra`). | Falta apenas conectar o endpoint `POST /api/etl/carregar` após criação dos serviços de ETL. |
+| **Frontend (`frontend/src/`)** | `App.tsx`, `ArchitectureDiagram.tsx`, `apiClient.ts` e `types/api.ts` com formulário básico de teste apontando para PostgreSQL. | Frente da outra pessoa: interface clínica completa sem `JSON.stringify` bruto (seletor de atendimento, SOFA, exames, prescrições, Junta Multiagente e auditoria ETL). |
+| **Entrega 3 (`docs/entrega_3.pdf`)** | `docs/Entrega 1 e 2 ja feitas - Banco de Dados.pdf` (Etapas 1–3). | Faltam: correções e histórico no PDF das Etapas 1–3, Diagrama Chen legível no PDF, Etapa 4 (Itens 11–13), `LEIAME.md`, `.zip` limpo com script de carga e slides PDF (10 min). |
 
 ---
 
@@ -36,41 +35,22 @@ flowchart LR
 
 ## 3. Épicos, Issues e Tasks
 
-### ÉPICO 1 — Domínio, Tipagem e Regras de Negócio (`R1–R8`)
+### ÉPICO 1 — Domínio, Tipagem e Regras de Negócio (`R1–R8`) — **[CONCLUÍDO]**
 
 #### `ISS-01` — Criar Entidades, Value Objects e DTOs tipados em `domain/` e `application/`
-- **Prioridade:** `P0 - Crítico` | **Labels:** `backend`, `architecture`, `domain`
-- **Dependências:** Nenhuma
-- **Contexto:** Hoje `src/cdss_juntamed/domain/ports.py` e `src/cdss_juntamed/application/use_cases.py` trafegam apenas `dict`s genéricos, sem validação centralizada de domínio (comentada inclusive em `sql/01_ddl_tabelas.sql`).
+- **Status:** `Concluído`
 - **Tasks:**
-  - [ ] Criar `src/cdss_juntamed/domain/entities.py` com dataclasses/modelos tipados para `UnidadeSaude`, `Medico`, `Paciente`, `Atendimento`, `ExameClinico`, `SessaoJunta`, `ParecerAgente`, `DiretrizClinica`, `Medicamento` e `Prescricao`.
-  - [ ] Criar `src/cdss_juntamed/domain/value_objects.py` validando invariantes de domínio:
-    - [ ] `co_cnes` (6 a 7 dígitos numéricos válidos), `crm` (4 a 10 caracteres alfanuméricos/dígitos), `num_registro` ANVISA (13 dígitos/caracteres padronizados).
-    - [ ] `idade` (`0 <= idade <= 130`), `motivo_admissao` (5 a 500 caracteres), `escore_sofa` (0 a 24).
-    - [ ] Enums para `CategoriaRiscoRenal` (`BAIXO`, `MODERADO`, `ALTO`), `SituacaoRegistro` (`VALIDO`, `INATIVO`, `CANCELADO`), `RiscoDetectado` (`BAIXO`, `MODERADO`, `ALTO`, `CRITICO`) e `StatusSessao` (`EM_ANALISE`, `CONCLUIDA`, `VALIDADA_MEDICO`, `REQUER_REVISAO`).
-  - [ ] Criar `src/cdss_juntamed/application/dtos.py` com DTOs de entrada e saída para todas as funções `FN-01` a `FN-10`.
-  - [ ] Atualizar `BancoPort`, `FonteWebPort` e `ModeloIAPort` em `src/cdss_juntamed/domain/ports.py` para usar os tipos e DTOs definidos.
-- **Critérios de Aceite:**
-  - Nenhum caso de uso em `application/` manipula chaves mágicas de `dict` sem validação prévia.
-  - Valores inválidos de domínio (ex.: `idade = -1`, `escore_sofa = 30`, `motivo_admissao` curto) falham imediatamente na camada de domínio antes de tocar o banco.
+  - [x] Criar `src/cdss_juntamed/domain/entities.py` com dataclasses tipadas para todas as entidades do domínio.
+  - [x] Criar `src/cdss_juntamed/domain/value_objects.py` validando `co_cnes`, `crm`, `num_registro`, `idade`, `motivo_admissao`, `escore_sofa` e enums clínicos.
+  - [x] Criar `src/cdss_juntamed/application/dtos.py` com DTOs de entrada e saída para `FN-01` a `FN-10` e ETL.
+  - [x] Atualizar `BancoPort`, `FonteWebPort` e `ModeloIAPort` em `src/cdss_juntamed/domain/ports.py`.
 
 #### `ISS-02` — Enforçar Regras `R1–R8` e especializar exceções de domínio
-- **Prioridade:** `P0 - Crítico` | **Labels:** `backend`, `domain`, `business-rules`
-- **Dependências:** `ISS-01`
-- **Contexto:** Atualmente apenas `R8` e checagens pontuais em `PostgresBancoService`/`UseCases` estão presentes; erros em `listar_exames_criticos` e `prescrever` ainda são capturados no `CdssController` como `{"ok": False, "erro": ...}`.
+- **Status:** `Concluído`
 - **Tasks:**
-  - [ ] Consolidar exceções especializadas em `src/cdss_juntamed/domain/exceptions.py` carregando código explícito da regra (`R1`..`R8`), mantendo compatibilidade com `ValidationError`, `NotFoundError`, `BusinessRuleError` e `ConflictError`.
-  - [ ] Implementar verificações explícitas no domínio/aplicação para:
-    - [ ] **R1:** médico e unidade vinculados em `lota` antes de abrir atendimento (`FN-02`).
-    - [ ] **R2 / R3:** existência de `paciente` e `medico` no `ATENDIMENTO`.
-    - [ ] **R4:** existência de `atendimento` para registrar exame e sequência parcial `seq_exame` por episódio.
-    - [ ] **R5 / R6:** sessão vinculada a atendimento existente, mínimo de 2 pareceres e autoria obrigatória de `agente_ia`.
-    - [ ] **R7:** todo parecer vinculado a pelo menos 1 `diretriz_clinica` válida.
-    - [ ] **R8:** medicamento `VALIDO` e cálculo obrigatório de `alerta_renal`.
-  - [ ] Atualizar `CdssController` para preservar o tipo/código da exceção para a camada HTTP.
-- **Critérios de Aceite:**
-  - Nenhuma violação de `R1–R8` produz erro 500 ou traceback de banco para o cliente.
-  - Toda recusa de regra retorna mensagem clara indicando a regra violada (`R1`..`R8`).
+  - [x] Consolidar exceções especializadas em `src/cdss_juntamed/domain/exceptions.py` carregando código explícito da regra (`R1`..`R8`).
+  - [x] Implementar verificações explícitas no domínio/aplicação/serviço para `R1`–`R8`.
+  - [x] Atualizar `CdssController` e `http_api.py` para preservar `status_code` e `rule_code` da exceção na resposta HTTP.
 
 ---
 
@@ -133,56 +113,22 @@ flowchart LR
 
 ---
 
-### ÉPICO 3 — Catálogo Completo de Funções (`FN-01` a `FN-10`) e Transações ACID
+### ÉPICO 3 — Catálogo Completo de Funções (`FN-01` a `FN-10`) e Transações ACID — **[CONCLUÍDO]**
 
-#### `ISS-07` — Refinar catálogo (`FN-01`..`FN-05`, `FN-08`, `FN-09`) com DTOs tipados e paridade PL/pgSQL
-- **Prioridade:** `P0 - Crítico` | **Labels:** `backend`, `sql`, `use-cases`
-- **Dependências:** `ISS-01`, `ISS-02`
-- **Contexto:** Os adaptadores e rotas HTTP para `FN-01`..`FN-05`, `FN-08`, `FN-09` e listagens de apoio já estão conectados ao `PostgresBancoService`, mas ainda operam com `dict`s crus e `FN-03` em `sql/04_funcoes_transacoes.sql` não retorna alergias/tempo de permanência.
+#### `ISS-07` — Catálogo (`FN-01`..`FN-05`, `FN-08`, `FN-09`) e tempo de permanência (`FN-03`)
+- **Status:** `Concluído`
 - **Tasks:**
-  - [x] **`FN-01` (`autenticar_e_consultar_corpo_clinico`):** consultar `medico` + `lota` + `unidade_saude` por `crm` (e filtro opcional `co_cnes`).
-  - [x] **`FN-02` (`abrir_atendimento_clinico`):** validar `R1` (`lota`), `R2` (`paciente`), `R3` (`medico`) e inserir novo `atendimento` com `escore_sofa = 0`.
-  - [ ] **`FN-03` (`consultar_historico_paciente`):** retornar ficha de `paciente`, lista de alergias (`paciente_alergia`) e histórico cronológico de `atendimento` com cálculo explícito de tempo de permanência quando houver `dischtime`.
-  - [x] **`FN-04` (`registrar_resultado_exame`):** em transação isolada (`FOR UPDATE` no Postgres via PL/pgSQL), garantir existência do `atendimento`, fazer upsert do item em `catalogo_exame`, calcular `seq_exame = COALESCE(MAX(seq_exame), 0) + 1`, computar `flag_anormal` e inserir em `exame_clinico`.
-  - [x] **`FN-05` (`listar_exames_criticos_atendimento`):** adicionar suporte real ao parâmetro `apenas_anormais: bool = True`.
-  - [x] **`FN-08` (`consultar_deliberacoes_junta`):** listar sessões de junta de um atendimento ou detalhar uma sessão (`id_sessao`) com `parecer_agente`, `agente_ia` e `diretriz_clinica` via `fundamenta`.
-  - [x] **`FN-09` (`buscar_diretrizes_clinicas_ativas`):** filtrar `diretriz_clinica` por termo clínico.
-  - [x] Adicionar métodos de listagem de apoio à UI (`listar_atendimentos`, `listar_medicamentos`, `listar_prescricoes_atendimento`, `listar_auditoria_etl`).
-- **Critérios de Aceite:**
-  - Todas as 10 entidades do ERD estão cobertas e operacionais via casos de uso Python tipados.
-  - `FN-04` serializa `seq_exame` sem colisão sob chamadas concorrentes.
+  - [x] `FN-01` (`autenticar_e_consultar_corpo_clinico`), `FN-02` (`abrir_atendimento_clinico`), `FN-03` (`consultar_historico_paciente` com `tempo_permanencia_horas`), `FN-04` (`registrar_resultado_exame`), `FN-05` (`listar_exames_criticos_atendimento`), `FN-08` (`consultar_deliberacoes_junta`), `FN-09` (`buscar_diretrizes_clinicas_ativas`) e listagens de apoio implementadas.
 
-#### `ISS-08` — Corrigir atomicidade e isolamento da Spec 3 (`FN-07` — `prescrever_medicamento_com_alerta`)
-- **Prioridade:** `P0 - Crítico` | **Labels:** `backend`, `transactions`, `spec-3`
-- **Dependências:** `ISS-01`, `ISS-02`
-- **Contexto:** Hoje `PrescreverComAlertaUseCase` ainda faz 3 chamadas separadas ao `PostgresBancoService` (`buscar_medicamento`, `buscar_ultima_creatinina`, `registrar_prescricao`), abrindo 3 conexões distintas. Isso quebra o isolamento exigido pela Spec 3 (um exame de creatinina novo pode entrar entre a leitura e a gravação), apesar da função PL/pgSQL `prescrever_medicamento_com_alerta` já implementar `FOR SHARE` no PostgreSQL.
+#### `ISS-08` — Atomicidade e isolamento da Spec 3 (`FN-07` — `prescrever_medicamento_com_alerta`)
+- **Status:** `Concluído`
 - **Tasks:**
-  - [ ] Mover a operação transacional de `FN-07` para um método atômico único em `BancoPort` / `PostgresBancoService` (`prescrever_com_alerta_atomico`), utilizando a transação única `FOR SHARE` no PostgreSQL (`prescrever_medicamento_com_alerta` ou query equivalente retornando também `creatinina`, `nome_produto` e `categoria_risco_renal`):
-    - [ ] Abrir transação única (`BEGIN` com `FOR SHARE` em `medicamento` e última creatinina).
-    - [ ] Verificar existência de `atendimento(hadm_id)` (`NotFoundError` se ausente).
-    - [ ] Ler `medicamento(num_registro)` e validar `situacao_registro == 'VALIDO'` (`R8`).
-    - [ ] Ler última creatinina (`itemid = 50912`) dentro da mesma transação.
-    - [ ] Calcular `alerta_renal` (`categoria_risco_renal in ('MODERADO', 'ALTO') and creatinina > 1.5`) e gerar `mensagem_orientativa` clínica.
-    - [ ] Inserir em `prescreve` usando `CLOCK_TIMESTAMP()` (ou precisão de microssegundos) para evitar colisão de PK em gravações rápidas consecutivas na mesma transação/sessão.
-  - [ ] Retornar `status_prescricao`, `alerta_renal`, `creatinina`, `nome_produto`, `categoria_risco_renal` e `mensagem_orientativa`.
-- **Critérios de Aceite:**
-  - Toda a leitura + validação + gravação de `FN-07` ocorre em transação única sem janelas de race condition.
-  - Prescrever medicamento inativo (`R8`) ou para atendimento inexistente retorna erro de domínio claro sem gravar nada.
+  - [x] `prescrever_com_alerta_atomico` implementado em `BancoPort` / `PostgresBancoService` com transação única (`FOR SHARE` em `atendimento`, `medicamento` e última creatinina `50912`, `CLOCK_TIMESTAMP()` e validação `R8`), conectado ao `PrescreverComAlertaUseCase`.
 
-#### `ISS-09` — Implementar Motor Determinístico do Escore SOFA (`FN-10` — `calcular_escore_gravidade_sofa`)
-- **Prioridade:** `P0 - Crítico` | **Labels:** `backend`, `clinical-logic`, `sql`
-- **Dependências:** `ISS-07`
-- **Contexto:** No `sql/04_funcoes_transacoes.sql` linha 297, `FN-10` usa `v_sofa := LEAST(24, v_anormais * 2)`, que é um placeholder não clínico; o adaptador atual apenas delega para essa função simplificada.
+#### `ISS-09` — Motor Determinístico do Escore SOFA (`FN-10` — `calcular_escore_gravidade_sofa`)
+- **Status:** `Concluído`
 - **Tasks:**
-  - [ ] Implementar cálculo clínico determinístico do escore SOFA (0–24) em módulo de domínio (`domain/clinical_scores.py`), pontuando os subescores laboratoriais disponíveis nos exames mais recentes do atendimento:
-    - [ ] **Renal (Creatinina `50912` mg/dL):** `<1.2` (0), `1.2–1.9` (+1), `2.0–3.4` (+2), `3.5–4.9` (+3), `>=5.0` (+4).
-    - [ ] **Coagulação (Plaquetas `51265` K/uL):** `>=150` (0), `<150` (+1), `<100` (+2), `<50` (+3), `<20` (+4).
-    - [ ] **Hepático (Bilirrubina Total `50885` mg/dL):** `<1.2` (0), `1.2–1.9` (+1), `2.0–5.9` (+2), `6.0–11.9` (+3), `>=12.0` (+4).
-    - [ ] **Marcadores complementares de gravidade (Lactato `50813` / Leucócitos `51301`):** documentar explicitamente o critério adotado para completar o índice quando sistemas não laboratoriais (PaO2/FiO2, Glasgow, PAM) não estiverem presentes no CSV demo.
-  - [ ] Classificar risco de mortalidade associado (`BAIXO` 0–5, `MODERADO` 6–9, `ALTO` 10–14, `CRITICO` >=15).
-  - [ ] Persistir `escore_sofa` em `atendimento` dentro de transação e atualizar `calcular_escore_gravidade_sofa` em `sql/04_funcoes_transacoes.sql` para manter paridade total entre SQL e Python.
-- **Critérios de Aceite:**
-  - `FN-10` atualiza `atendimento.escore_sofa` com resultado determinístico reproduzível e retorna o detalhamento dos subescores por órgão e categoria de risco.
+  - [x] Cálculo clínico determinístico do escore SOFA (`0–24`) implementado em `domain/clinical_scores.py` e atualizado com paridade total na função PL/pgSQL `calcular_escore_gravidade_sofa` em `sql/04_funcoes_transacoes.sql`.
 
 ---
 
@@ -202,22 +148,12 @@ flowchart LR
   - Com `GROQ_API_KEY` válida, a junta gera pareceres estruturados via LLM (`llama-3.1-8b-instant`) citando exclusivamente `id_diretriz` existentes.
   - Sem internet ou sem `GROQ_API_KEY`, o sistema funciona sem erros usando o fallback determinístico, permitindo demonstrações seguras.
 
-#### `ISS-11` — Persistência ACID da Junta Deliberativa (`FN-06`), Cálculo de Discordância (`> 60%`) e Validação Humana
-- **Prioridade:** `P0 - Crítico` | **Labels:** `backend`, `spec-2`, `transactions`, `governance`
-- **Dependências:** `ISS-02`, `ISS-10`
-- **Contexto:** `ConvocarJuntaUseCase` hoje apenas chama `_modelo_ia.gerar_parecer(...)` e não persiste nada em `sessao_junta`, `parecer_agente` nem `fundamenta`, nem calcula `indice_discordancia` ou valida `R6`/`R7`.
+#### `ISS-11` — Persistência ACID da Junta Deliberativa (`FN-06`), Cálculo de Discordância (`> 60%`) e Validação Humana — **[CONCLUÍDO]**
+- **Status:** `Concluído`
 - **Tasks:**
-  - [ ] Implementar cálculo determinístico de `indice_discordancia` (0.00 a 100.00%) comparando divergência entre hipóteses diagnósticas e níveis de risco emitidos pelos agentes em relação à hipótese inicial do médico.
-  - [ ] Gerar alerta explícito de **Viés de Ancoragem** (`alerta_vies_ancoragem = True`) sempre que `indice_discordancia > 60.0` (e definir `status_sessao = 'REQUER_VALIDACAO_MEDICA'` quando risco elevado ou discordância > 60%).
-  - [ ] Validar estritamente antes e dentro da transação:
-    - [ ] Existência do `atendimento(hadm_id)` (`R5`).
-    - [ ] Quantidade de pareceres `>= 2` e cada agente existente em `agente_ia` (`R6`).
-    - [ ] Cada parecer possui `>= 1` diretriz existente em `diretriz_clinica` (`R7` — anti-alucinação).
-  - [ ] Persistir em **transação única** (`sessao_junta` $\rightarrow$ `parecer_agente` com `num_parecer` sequencial $\rightarrow$ `fundamenta`), garantindo `ROLLBACK` total em caso de qualquer falha.
-  - [ ] Implementar caso de uso e endpoint para **validação explícita do médico humano** sobre uma sessão com alerta elevado (atualizando `status_sessao = 'VALIDADA_MEDICO'`).
-- **Critérios de Aceite:**
-  - Toda convocação da Spec 2 grava `sessao_junta`, `parecer_agente` e `fundamenta` atomicamente.
-  - Se um parecer tentar referenciar `id_diretriz` inexistente (`R7`) ou houver `< 2` pareceres (`R6`), nada é gravado no banco (`ROLLBACK` comprovado em teste).
+  - [x] Cálculo determinístico de `indice_discordancia` (`0..100%`) e disparo de `alerta_vies_ancoragem = True` quando `> 60%` implementados em `domain/clinical_scores.py` + `ConvocarJuntaUseCase`.
+  - [x] Validação estrita de `R5` (atendimento), `R6` (`>= 2` pareceres/agentes) e `R7` (`>= 1` diretriz cadastrada por parecer) antes e dentro da transação PostgreSQL (`DEFERRABLE` trigger `trg_parecer_exige_diretriz`).
+  - [x] Persistência atômica via `PostgresBancoService.registrar_sessao_junta` (`sessao_junta` $\rightarrow$ `parecer_agente` $\rightarrow$ `fundamenta`) e validação explícita do médico (`validar_sessao_junta`).
 
 ---
 
@@ -309,44 +245,7 @@ flowchart LR
 
 ---
 
-### ÉPICO 7 — Qualidade, Testes Automatizados, CI/CD e Observabilidade
-
-#### `ISS-17` — Criar suíte completa de testes automatizados (`pytest`) em `tests/`
-- **Prioridade:** `P0 - Crítico` | **Labels:** `tests`, `pytest`, `quality`
-- **Dependências:** `ISS-06`, `ISS-08`, `ISS-09`, `ISS-11`, `ISS-12`
-- **Contexto:** `pyproject.toml` já declara `dev = ["pytest>=8.0.0"]`, mas ainda não existe nenhum diretório `tests/` nem casos de teste no repositório.
-- **Tasks:**
-  - [ ] Criar estrutura `tests/unit/`, `tests/integration/` e `tests/conftest.py` (usando banco de teste/rollback isolado no PostgreSQL para integração e mocks para unitários).
-  - [ ] **Testes Unitários:**
-    - [ ] Validações de Entidades e Value Objects (`idade`, `crm`, `co_cnes`, `num_registro`).
-    - [ ] Motor determinístico de escore SOFA (`0–24`) e categorias de risco.
-    - [ ] Cálculo de `indice_discordancia` e disparo do alerta `> 60%`.
-    - [ ] Sanitização ETL (sniffer CSV `,`/`;`, encoding `latin-1`, vírgula decimal `"1,5"`, explosão 1FN de alergias).
-  - [ ] **Testes de Integração (PostgreSQL + Regras R1–R8):**
-    - [ ] Fluxo completo `FN-01` a `FN-10`.
-    - [ ] Concorrência/serialização de `seq_exame` em `FN-04` (`FOR UPDATE`).
-    - [ ] Atomicidade da Spec 2 (`FN-06`): garantir `ROLLBACK` total quando `< 2` pareceres (`R6`) ou `id_diretriz` inválido (`R7` via trigger `DEFERRABLE`).
-    - [ ] Atomicidade e bloqueio `R8` da Spec 3 (`FN-07` com `FOR SHARE`): medicamento inativo rejeitado; risco `ALTO` + creatinina `> 1.5` gera `alerta_renal = True`; creatinina `<= 1.5` gera `alerta_renal = False`.
-    - [ ] Gravação de rejeições em `etl_audit_log` sem abortar lote válido.
-  - [ ] **Testes de API e Mocks:**
-    - [ ] Testar endpoints FastAPI via `TestClient` (200/201/400/404/409/422).
-    - [ ] Testar `CnesWebService` e `GroqModeloIAService` com mocks HTTP (sucesso, timeout e fallback determinístico).
-- **Critérios de Aceite:**
-  - `uv run --extra dev pytest` executa toda a suíte unitária e de integração PostgreSQL/API com 100% de aprovação.
-
-#### `ISS-18` — Configurar Ferramentas de Qualidade (`ruff`, `mypy`) e Pipeline CI (`.github/workflows/ci.yml`)
-- **Prioridade:** `P2 - Médio` | **Labels:** `ci`, `lint`, `devops`
-- **Dependências:** `ISS-12`, `ISS-16`, `ISS-17`
-- **Contexto:** Não há configuração de linter/type-checker Python nem workflow automatizado para garantir que backend e frontend continuem íntegros a cada alteração.
-- **Tasks:**
-  - [ ] Adicionar `ruff` e `mypy` em `[project.optional-dependencies] dev` no `pyproject.toml` e configurar regras de lint/formatação/tipagem.
-  - [ ] Configurar logging estruturado no backend (`logging`) garantindo que credenciais como `GROQ_API_KEY` nunca apareçam em logs ou respostas HTTP.
-  - [ ] Revisar `.env.example` e `.gitignore` garantindo alinhamento total com todas as variáveis usadas no código.
-  - [ ] Criar `.github/workflows/ci.yml` executando:
-    - [ ] Backend: `uv sync --extra dev`, `ruff check`, `mypy src/`, `pytest`.
-    - [ ] Frontend: `npm ci`, `npm run lint`, `npm run build`.
-- **Critérios de Aceite:**
-  - `ruff check`, `mypy src/`, `pytest`, `oxlint` e `vite build` passam limpos tanto localmente quanto no CI.
+### ÉPICO 7 — Removido (Testes automatizados dispensados pelo grupo; validação via Docker/PostgreSQL)
 
 ---
 
@@ -422,10 +321,9 @@ flowchart LR
 
 ## 4. Checklist Final de "Estado Primoroso" (Definition of Done)
 
-- [ ] **Arquitetura e Código:** Clean Architecture com Entidades/Value Objects/DTOs tipados, `R1–R8` validados no domínio e zero `dict`s opacos entre camadas.
+- [x] **Arquitetura e Código:** Clean Architecture com Entidades/Value Objects/DTOs tipados, `R1–R8` validados no domínio e contratos fechados entre camadas.
 - [ ] **Dados e ETL:** 3 fontes públicas (CNES, ANVISA, MIMIC-IV Demo) passando por `stg_*` e `etl_audit_log`, respeitando 1FN (`paciente_alergia`) e 3FN (`catalogo_exame`).
-- [ ] **Catálogo Completo:** Todas as 10 funções (`FN-01`..`FN-10`) implementadas, com SOFA clínico determinístico, atomicidade em `FN-04`/`FN-06`/`FN-07` e execução nativa via `PostgresBancoService` + PL/pgSQL.
-- [ ] **IA Auditável:** Junta Multiagente integrada à Groq Free com fallback determinístico offline, cálculo de discordância (`> 60%` = alerta de viés), garantia estrutural de `R6`/`R7` e validação humana.
-- [ ] **API e Frontend:** FastAPI com `/docs` e interface clínica React/TS responsiva, acessível (WCAG) e livre de outputs crus em JSON.
-- [ ] **Qualidade:** Suíte `pytest` (unitária + integração + API), `ruff`, `mypy`, `oxlint`, `vite build` e CI verdes.
+- [x] **Catálogo Completo:** Todas as 10 funções (`FN-01`..`FN-10`) implementadas, com SOFA clínico determinístico, atomicidade em `FN-04`/`FN-06`/`FN-07` e execução nativa via `PostgresBancoService` + PL/pgSQL.
+- [ ] **IA Auditável:** Junta Multiagente integrada à Groq Free com fallback determinístico offline (`ISS-10`), sobre o motor de discordância (`> 60%`), garantia estrutural `R6`/`R7` e validação humana já implementados (`ISS-11`).
+- [ ] **API e Frontend:** FastAPI com `/docs` (pronto) e interface clínica React/TS responsiva, acessível (WCAG) e livre de outputs crus em JSON (`ISS-14`–`ISS-16`).
 - [ ] **Entrega 3 (IMD0401):** Relatório final PDF (com histórico + Itens 11–13), `LEIAME.md` validado em máquina limpa, `.zip` enxuto e slides PDF prontos para apresentação de 10 minutos.

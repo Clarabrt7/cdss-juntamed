@@ -1,3 +1,14 @@
+from .dtos import (
+    AbrirAtendimentoInputDTO,
+    ConvocarJuntaInputDTO,
+    ParecerGeradoDTO,
+    PrescreverInputDTO,
+    PrescreverOutputDTO,
+    RegistrarExameInputDTO,
+    ResultadoEtlDTO,
+    SincronizacaoCnesOutputDTO,
+    SofaResultadoDTO,
+)
 from .use_cases import (
     AbrirAtendimentoUseCase,
     BuscarDiretrizesUseCase,
@@ -20,6 +31,15 @@ from .use_cases import (
 )
 
 __all__ = [
+    "AbrirAtendimentoInputDTO",
+    "ConvocarJuntaInputDTO",
+    "ParecerGeradoDTO",
+    "PrescreverInputDTO",
+    "PrescreverOutputDTO",
+    "RegistrarExameInputDTO",
+    "ResultadoEtlDTO",
+    "SincronizacaoCnesOutputDTO",
+    "SofaResultadoDTO",
     "SincronizarCnesUseCase",
     "ListarUnidadesUseCase",
     "ConsultarCorpoClinicoUseCase",

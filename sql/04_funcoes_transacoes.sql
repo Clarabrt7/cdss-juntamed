@@ -206,6 +206,11 @@ DECLARE
     v_alerta BOOLEAN := FALSE;
     v_msg TEXT := 'Prescrição liberada sem alerta renal.';
 BEGIN
+    PERFORM 1 FROM atendimento a WHERE a.hadm_id = p_hadm_id FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Atendimento % não encontrado.', p_hadm_id;
+    END IF;
+
     SELECT m.categoria_risco_renal, m.situacao_registro
       INTO v_risco, v_situacao
       FROM medicamento m
@@ -223,7 +228,7 @@ BEGIN
       INTO v_creatinina
       FROM exame_clinico e
      WHERE e.hadm_id = p_hadm_id AND e.itemid = 50912
-     ORDER BY e.charttime DESC
+     ORDER BY e.charttime DESC, e.seq_exame DESC
      LIMIT 1
        FOR SHARE;
 
@@ -232,8 +237,8 @@ BEGIN
         v_msg := FORMAT('ALERTA RENAL: risco %s com creatinina %.2f mg/dL (> 1.5). Ajustar dose conforme CONITEC.', v_risco, v_creatinina);
     END IF;
 
-    INSERT INTO prescreve (hadm_id, num_registro, posologia, alerta_renal)
-    VALUES (p_hadm_id, p_num_registro, p_posologia, v_alerta);
+    INSERT INTO prescreve (hadm_id, num_registro, data_prescricao, posologia, alerta_renal)
+    VALUES (p_hadm_id, p_num_registro, CLOCK_TIMESTAMP(), p_posologia, v_alerta);
 
     RETURN QUERY SELECT 'GRAVADA'::VARCHAR, v_alerta, v_msg;
 END;
@@ -283,18 +288,94 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- FN-10: calcular_escore_gravidade_sofa
+-- FN-10: calcular_escore_gravidade_sofa (determinístico por órgãos e marcadores)
 CREATE OR REPLACE FUNCTION calcular_escore_gravidade_sofa(p_hadm_id INT)
 RETURNS INT AS $$
 DECLARE
-    v_anormais INT;
-    v_sofa INT;
+    v_creatinina NUMERIC;
+    v_plaquetas NUMERIC;
+    v_bilirrubina NUMERIC;
+    v_lactato NUMERIC;
+    v_leucocitos NUMERIC;
+    v_renal INT := 0;
+    v_coag INT := 0;
+    v_hep INT := 0;
+    v_lact INT := 0;
+    v_leuc INT := 0;
+    v_sofa INT := 0;
 BEGIN
-    SELECT COUNT(*) INTO v_anormais
-      FROM exame_clinico
-     WHERE hadm_id = p_hadm_id AND flag_anormal = TRUE;
+    PERFORM 1 FROM atendimento a WHERE a.hadm_id = p_hadm_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Atendimento % não encontrado.', p_hadm_id;
+    END IF;
 
-    v_sofa := LEAST(24, v_anormais * 2);
+    SELECT valuenum INTO v_creatinina FROM exame_clinico
+     WHERE hadm_id = p_hadm_id AND itemid = 50912 AND valuenum IS NOT NULL
+     ORDER BY charttime DESC, seq_exame DESC LIMIT 1;
+
+    SELECT valuenum INTO v_plaquetas FROM exame_clinico
+     WHERE hadm_id = p_hadm_id AND itemid = 51265 AND valuenum IS NOT NULL
+     ORDER BY charttime DESC, seq_exame DESC LIMIT 1;
+
+    SELECT valuenum INTO v_bilirrubina FROM exame_clinico
+     WHERE hadm_id = p_hadm_id AND itemid = 50885 AND valuenum IS NOT NULL
+     ORDER BY charttime DESC, seq_exame DESC LIMIT 1;
+
+    SELECT valuenum INTO v_lactato FROM exame_clinico
+     WHERE hadm_id = p_hadm_id AND itemid = 50813 AND valuenum IS NOT NULL
+     ORDER BY charttime DESC, seq_exame DESC LIMIT 1;
+
+    SELECT valuenum INTO v_leucocitos FROM exame_clinico
+     WHERE hadm_id = p_hadm_id AND itemid = 51301 AND valuenum IS NOT NULL
+     ORDER BY charttime DESC, seq_exame DESC LIMIT 1;
+
+    IF v_creatinina IS NOT NULL THEN
+        v_renal := CASE
+            WHEN v_creatinina >= 5.0 THEN 4
+            WHEN v_creatinina >= 3.5 THEN 3
+            WHEN v_creatinina >= 2.0 THEN 2
+            WHEN v_creatinina >= 1.2 THEN 1
+            ELSE 0
+        END;
+    END IF;
+
+    IF v_plaquetas IS NOT NULL THEN
+        v_coag := CASE
+            WHEN v_plaquetas < 20.0 THEN 4
+            WHEN v_plaquetas < 50.0 THEN 3
+            WHEN v_plaquetas < 100.0 THEN 2
+            WHEN v_plaquetas < 150.0 THEN 1
+            ELSE 0
+        END;
+    END IF;
+
+    IF v_bilirrubina IS NOT NULL THEN
+        v_hep := CASE
+            WHEN v_bilirrubina >= 12.0 THEN 4
+            WHEN v_bilirrubina >= 6.0 THEN 3
+            WHEN v_bilirrubina >= 2.0 THEN 2
+            WHEN v_bilirrubina >= 1.2 THEN 1
+            ELSE 0
+        END;
+    END IF;
+
+    IF v_lactato IS NOT NULL THEN
+        v_lact := CASE
+            WHEN v_lactato > 4.0 THEN 4
+            WHEN v_lactato > 2.0 THEN 2
+            ELSE 0
+        END;
+    END IF;
+
+    IF v_leucocitos IS NOT NULL THEN
+        v_leuc := CASE
+            WHEN v_leucocitos < 2.0 OR v_leucocitos > 20.0 THEN 2
+            WHEN v_leucocitos < 4.0 OR v_leucocitos > 11.0 THEN 1
+            ELSE 0
+        END;
+    END IF;
+
+    v_sofa := LEAST(24, v_renal + v_coag + v_hep + v_lact + v_leuc);
     UPDATE atendimento SET escore_sofa = v_sofa WHERE hadm_id = p_hadm_id;
     RETURN v_sofa;
 END;

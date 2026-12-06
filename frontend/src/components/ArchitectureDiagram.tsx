@@ -4,7 +4,7 @@ export function ArchitectureDiagram() {
       <h2 id="arquitetura-titulo">Desenho do que está feito (Clean Architecture + MVP)</h2>
       <p className="hint">
         Fluxo atual conectado do frontend Vite/React até a API CNES Web e o banco PostgreSQL (3FN),
-        deixando DTOs, ETL completo e modelo de IA (Groq) prontos para os próximos passos.
+        deixando o modelo de IA (Groq), ETL completo e evolução do frontend prontos para implementação.
       </p>
 
       <figure className="diagram-box">
@@ -39,16 +39,16 @@ export function ArchitectureDiagram() {
           <rect x="379" y="65" width="140" height="110" rx="10" className="node node-done" />
           <text x="449" y="98" textAnchor="middle" className="node-title">Application</text>
           <text x="449" y="118" textAnchor="middle" className="node-sub">Use Cases base</text>
-          <text x="449" y="138" textAnchor="middle" className="node-sub">(sem DTOs ainda)</text>
-          <text x="449" y="158" textAnchor="middle" className="node-badge">Base pronta</text>
+          <text x="449" y="138" textAnchor="middle" className="node-sub">Use Cases + DTOs</text>
+          <text x="449" y="158" textAnchor="middle" className="node-badge">Pronto</text>
 
           <line x1="519" y1="120" x2="553" y2="120" className="arrow" />
 
           {/* Domain */}
           <rect x="553" y="75" width="115" height="90" rx="10" className="node node-done" />
           <text x="610" y="106" textAnchor="middle" className="node-title">Domain</text>
-          <text x="610" y="126" textAnchor="middle" className="node-sub">Ports / Erros</text>
-          <text x="610" y="148" textAnchor="middle" className="node-badge">Base pronta</text>
+          <text x="610" y="126" textAnchor="middle" className="node-sub">Entidades / R1-R8</text>
+          <text x="610" y="148" textAnchor="middle" className="node-badge">Pronto</text>
 
           {/* Services branches */}
           <line x1="668" y1="95" x2="704" y2="45" className="arrow" />
