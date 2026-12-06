@@ -1,0 +1,46 @@
+from pydantic import BaseModel, Field
+from datetime import datetime
+
+class UnidadeSaude(BaseModel):
+    co_cnes: str = Field(..., max_length=10)
+    no_fantasia: str = Field(..., max_length=200)
+    codigo_municipio: str | None = Field(default=None, max_length=10)
+
+
+class Medico(BaseModel):
+    crm: str = Field(..., max_length=20)
+    nome_medico: str = Field(..., max_length=150)
+    especialidade: str = Field(default="CLINICA MEDICA", max_length=100)
+
+
+class Lota(BaseModel):
+    crm: str = Field(..., max_length=20)
+    co_cnes: str = Field(..., max_length=10)
+
+
+class Paciente(BaseModel):
+    subject_id: int = Field(...)
+    idade: int = Field(..., ge=0, le=130)
+    genero: str = Field(default="NAO_INFORMADO", max_length=20)
+
+
+class PacienteAlergia(BaseModel):
+    subject_id: int = Field(...)
+    alergia: str = Field(..., max_length=120)
+
+class CriarAtendimento(BaseModel):
+    hadm_id: int = Field(...,gt=0)
+    subject_id: int = Field(...)
+    crm: str = Field(..., max_length=20)
+    co_cnes: str = Field(..., max_length=10)
+
+class Atendimento(BaseModel):
+    hadm_id: int = Field(...,gt=0)
+    subject_id: int = Field(...)
+    crm: str = Field(..., max_length=20)
+    co_cnes: str = Field(..., max_length=10)
+    admittime: datetime = Field(datetime.now())
+    dischtime: datetime = Field(datetime.now())
+    motivo_admissao:str = Field('ADMISSAO HOSPITALAR', max_length=500)
+    escore_sofa:int = Field(0)
+
