@@ -40,7 +40,7 @@ class ConflictError(DomainError):
 
 
 class BancoPort(Protocol):
-    """Contrato de persistência (agnóstico de SGBD: SQLite / PostgreSQL)."""
+    """Contrato de persistência (PostgreSQL)."""
 
     def inicializar(self) -> None: ...
     def salvar_unidades(self, unidades: list[dict]) -> int: ...

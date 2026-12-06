@@ -1,4 +1,4 @@
-# CDSS-JuntaMed — MVP Clean Architecture (SQLite + React/Vite + `uv`)
+# CDSS-JuntaMed — Clean Architecture (PostgreSQL + FastAPI + React/Vite + `uv`)
 
 Sistema de Suporte à Decisão Clínica e Auditoria Prescritiva com Junta Médica Multiagente (**IMD0401 - Banco de Dados / UFRN**).
 
@@ -10,38 +10,46 @@ Sistema de Suporte à Decisão Clínica e Auditoria Prescritiva com Junta Médic
 [ Frontend: React + TypeScript (Vite) ]
                  │  HTTP (fetch / proxy /api & /health)
                  ▼
-[ Controller ]  src/cdss_juntamed/controller/      (cdss_controller.py + http_api.py)
+[ Controller ]   src/cdss_juntamed/controller/      (cdss_controller.py + http_api.py [FastAPI] + schemas.py)
                  │
-[ Dependencies ] src/cdss_juntamed/dependencies/   (container.py -> troca DB_BACKEND)
+[ Dependencies ] src/cdss_juntamed/dependencies/    (container.py -> PostgresBancoService)
                  │
-[ Application ] src/cdss_juntamed/application/     (use_cases.py)
+[ Application ]  src/cdss_juntamed/application/     (use_cases.py)
                  │
-[ Domain ]      src/cdss_juntamed/domain/          (ports.py: BancoPort, FonteWebPort, ModeloIAPort)
+[ Domain ]       src/cdss_juntamed/domain/          (ports.py: BancoPort, FonteWebPort, ModeloIAPort)
                  ▲
                  │ implementa contratos
-[ Services ]    src/cdss_juntamed/services/        (sqlite_service.py, cnes_web_service.py, modelo_ia_service.py [stub])
+[ Services ]     src/cdss_juntamed/services/        (postgres_service.py, cnes_web_service.py, modelo_ia_service.py [stub])
 ```
 
-- **Banco ativo no MVP:** **SQLite** (`sql/sqlite/`), com integridade referencial (`PRAGMA foreign_keys = ON`), modo `WAL` e `BEGIN IMMEDIATE`, isolado atrás de `BancoPort` + `dependencies/container.py` para migrar facilmente para **PostgreSQL** (`sql/01..05`) quando desejado.
-- **Gerenciamento Python:** **`uv`** via [pyproject.toml](file:///home/alomy/Projetos/cdss-juntamed/pyproject.toml) e `uv.lock` para replicação idêntica em qualquer PC.
+- **Banco de Dados:** **PostgreSQL 16** (`sql/01..05` + Docker em `docker-compose.yml` e `Dockerfile.postgres`), acessado exclusivamente via `PostgresBancoService` (`psycopg` v3) atrás de `BancoPort` e `dependencies/container.py`.
+- **API HTTP:** **FastAPI** com validação **Pydantic v2**, handlers globais de domínio (`400`/`404`/`409`/`501`/`502`) e documentação OpenAPI interativa em `/docs`.
+- **Gerenciamento Python:** **`uv`** via `pyproject.toml` e `uv.lock` (com `requirements.txt` equivalente para referência).
 
 ---
 
-## 2. Como Executar em Qualquer PC (com `uv` + Vite)
+## 2. Como Executar em Qualquer PC (Docker + `uv` + Vite)
 
 ### Pré-requisitos
+- **Docker** e **Docker Compose** (ou instância local de **PostgreSQL 16**)
 - [`uv`](https://docs.astral.sh/uv/) (Python package manager)
 - **Node.js 20+** e **npm**
 
-### Passo 1 — Ambiente Python e Micro API (Terminal 1)
+### Passo 1 — Subir o PostgreSQL (Docker)
 ```bash
 cp .env.example .env
+docker compose up -d --build
+```
+O container (`postgres:16-alpine`) aplica automaticamente os scripts `sql/01_ddl_tabelas.sql` a `sql/05_seed_inicial.sql` na inicialização do volume. Caso conecte a um PostgreSQL local vazio, o `PostgresBancoService.inicializar()` também aplica os scripts `sql/` automaticamente na primeira execução.
+
+### Passo 2 — Ambiente Python e API FastAPI (Terminal 1)
+```bash
 uv sync
-uv run python main.py      # Teste rápido CLI (CNES Web -> SQLite)
-uv run python run_api.py   # Sobe a micro API em http://127.0.0.1:8000
+uv run python main.py      # Teste rápido CLI (CNES Web -> PostgreSQL)
+uv run python run_api.py   # Sobe a API FastAPI em http://127.0.0.1:8000 (Swagger em /docs)
 ```
 
-### Passo 2 — Frontend React + TypeScript via Vite (Terminal 2)
+### Passo 3 — Frontend React + TypeScript via Vite (Terminal 2)
 ```bash
 cd frontend
 npm install
@@ -52,52 +60,40 @@ npm run dev                # Abre em http://localhost:5173 (proxy automático pa
 
 ## 3. O que Já Está Feito
 
-1. **Scripts SQL completos em 3FN (`sql/` e `sql/sqlite/`):**
-   - **PostgreSQL (`sql/`):** `01_ddl_tabelas.sql` (com `paciente_alergia` em 1FN e `catalogo_exame` em 3FN), `02_ddl_staging_auditoria.sql`, `03_indices.sql`, `04_funcoes_transacoes.sql` (`FN-01`..`FN-10` + trigger `DEFERRABLE` da regra R7) e `05_seed_inicial.sql`.
-   - **SQLite (`sql/sqlite/`):** `01_ddl_sqlite.sql`, `02_staging_auditoria_sqlite.sql`, `03_indices_sqlite.sql` e `04_seed_inicial_sqlite.sql`.
-2. **Base da Clean Architecture em pastas (`src/cdss_juntamed/`):**
-   - `domain/ports.py`: exceção base e contratos (`BancoPort`, `FonteWebPort`, `ModeloIAPort`).
-   - `application/use_cases.py`: casos de uso base (`SincronizarCnesUseCase`, `ListarUnidadesUseCase`, `ListarExamesCriticosUseCase`, `PrescreverComAlertaUseCase`, `ConvocarJuntaUseCase`).
-   - `services/`: `SqliteBancoService`, `CnesWebService` (consumo web direto sem download manual) e `ModeloIAServiceStub` (gancho pronto para o modelo de IA).
-   - `controller/`: `CdssController` e `http_api.py` expondo `/health`, `/api/cnes/sincronizar`, `/api/unidades`, `/api/atendimentos/{id}/exames-criticos`, `/api/atendimentos/{id}/prescrever` e `/api/atendimentos/{id}/junta`.
-   - `dependencies/container.py`: injeção de dependências pronta para alternar `DB_BACKEND`.
+1. **Scripts SQL completos em 3FN (`sql/`) e Docker PostgreSQL:**
+   - `01_ddl_tabelas.sql` (com `paciente_alergia` em 1FN e `catalogo_exame` em 3FN), `02_ddl_staging_auditoria.sql`, `03_indices.sql`, `04_funcoes_transacoes.sql` (`FN-01`..`FN-10` + trigger `DEFERRABLE` da regra `R7`) e `05_seed_inicial.sql`.
+   - `Dockerfile.postgres` e `docker-compose.yml` com volume persistente e `healthcheck`.
+2. **Backend em Clean Architecture (`src/cdss_juntamed/`):**
+   - `domain/ports.py`: exceções (`DomainError`, `ValidationError`, `NotFoundError`, `BusinessRuleError`, `ConflictError`) e contratos (`BancoPort`, `FonteWebPort`, `ModeloIAPort`).
+   - `application/use_cases.py`: casos de uso para `FN-01`..`FN-10`, listagens clínicas, validação humana da junta e auditoria ETL.
+   - `services/`: `PostgresBancoService` (implementando integralmente os 20 métodos de `BancoPort` em PostgreSQL via `psycopg`), `CnesWebService` (consumo web direto sem download manual) e `ModeloIAServiceStub` (gancho para a Junta IA).
+   - `controller/`: `CdssController`, `schemas.py` (Pydantic v2) e `http_api.py` (FastAPI com 23 rotas registradas, incluindo `/health`, `/docs`, `/api/cnes/sincronizar`, `/api/unidades`, `/api/corpo-clinico`, `/api/pacientes/{subject_id}/historico`, `/api/atendimentos`, `/api/atendimentos/{hadm_id}/exames-criticos`, `/api/atendimentos/{hadm_id}/exames`, `/api/atendimentos/{hadm_id}/sofa`, `/api/medicamentos`, `/api/atendimentos/{hadm_id}/prescricoes`, `/api/atendimentos/{hadm_id}/prescrever`, `/api/atendimentos/{hadm_id}/junta`, `/api/atendimentos/{hadm_id}/juntas`, `/api/juntas/{id_sessao}`, `/api/juntas/{id_sessao}/validar`, `/api/diretrizes` e `/api/etl/auditoria`).
+   - `dependencies/container.py`: injeção de dependências conectada exclusivamente ao PostgreSQL.
 3. **Frontend MVP (`frontend/`):**
-   - Projeto React + TypeScript iniciado com Vite, exibindo o desenho da arquitetura atual e consumindo ao vivo o `/health`, sincronização CNES Web $\rightarrow$ SQLite, tabela responsiva de unidades e formulários de teste das Specs 1, 2 e 3.
-4. **Ambiente Python padronizado em `uv`:**
-   - [pyproject.toml](file:///home/alomy/Projetos/cdss-juntamed/pyproject.toml) configurado para `uv sync` / `uv run`.
+   - Projeto React + TypeScript iniciado com Vite, exibindo o diagrama de arquitetura e consumindo `/health`, sincronização CNES Web $\rightarrow$ PostgreSQL, tabela responsiva de unidades e formulários de teste das Specs 1, 2 e 3.
 
 ---
 
 ## 4. O que Ainda Falta
 
-- **DTOs e Entidades/Value Objects tipados** em `domain/` e `application/` (substituindo os `dict`s do MVP base).
-- **Consumo das demais fontes de dados** (catálogo de medicamentos ANVISA e pacientes/internações/exames do MIMIC-IV Demo ou massa mocada persistida no SQLite para testar Spec 1 e Spec 3 no front).
-- **Tratamento de dados determinístico** (camada `stg_*` + `etl_audit_log`, validações de 1FN/3FN, regras `R1–R8`, cálculo determinístico do escore `SOFA`, índice de discordância + alerta de viés `> 60%` e checagem renal completa).
-- **Implementação do modelo de IA** em `services/modelo_ia_service.py` (substituindo o `ModeloIAServiceStub` por chamada ao **Groq Free** com escopo enxuto + persistência de `sessao_junta`, `parecer_agente` e `fundamenta`).
-- **Migração opcional de banco / FastAPI:** implementar `PostgresBancoService` em `services/` (usando `uv sync --extra postgres`) e, se desejado, migrar `http_api.py` para FastAPI.
-- **Entrega acadêmica final (`docs/entrega_3.pdf`):** suíte `pytest`, `LEIAME.md` validado em máquina limpa, atualização do relatório PDF (Itens 11–13) e slides.
+- **Entidades, Value Objects e DTOs tipados** em `domain/` e `application/` + preservação de exceções `R1–R8` no `CdssController`.
+- **ETL completo via Staging (`stg_*`) e `etl_audit_log`** para **CNES** (unidades + corpo clínico `medico`/`lota`), **ANVISA** (medicamentos) e **MIMIC-IV Demo** (pacientes, alergias 1FN, atendimentos e exames 3FN), mais `scripts/carregar_dados.py` e rota `POST /api/etl/carregar`.
+- **Atomicidade única em `FN-07` (`FOR SHARE`) e motor clínico do Escore SOFA (`FN-10`):** refatorar `PrescreverComAlertaUseCase` para transação única e substituir `LEAST(24, v_anormais * 2)` pelo cálculo clínico determinístico do SOFA.
+- **Implementação do modelo de IA** em `services/modelo_ia_service.py` (**Groq Free** + fallback determinístico offline) e persistência ACID da Junta (`FN-06` `convocar_junta_deliberativa`, índice de discordância + alerta de viés `> 60%`, regras `R5–R7`).
+- **Evolução do Frontend Clínico (`frontend/src/`)** para substituir `JSON.stringify` por painéis clínicos dedicados e acessíveis (WCAG AA).
+- **Testes automatizados (`tests/` com `pytest`), lint/tipagem (`ruff`, `mypy`) e CI**, além dos **entregáveis da Entrega 3** (relatório PDF revisado + Etapa 4 Itens 11–13, `LEIAME.md`, `.zip` limpo validado em máquina limpa e slides PDF).
 
 ---
 
-## 5. Próximos Passos em Ordem de Execução
+## 5. Próximos Passos em Ordem de Execução (Roadmap `TASKS_E_ISSUES.md`)
 
-Siga esta sequência para evoluir o MVP sem retrabalho:
+1. **Fase 1 — Domínio, DTOs e Regras `R1–R8` (`ISS-01`, `ISS-02`):** tipar Entidades/Value Objects/DTOs e garantir propagação fiel das regras `R1–R8`.
+2. **Fase 2 — ETL com Staging `stg_*` e `etl_audit_log` (`ISS-03` a `ISS-06`):** ingerir CNES (corpo clínico), ANVISA e MIMIC-IV Demo via `scripts/carregar_dados.py` e `POST /api/etl/carregar`.
+3. **Fase 3 — Refinamento do Catálogo e Transações (`ISS-07`, `ISS-08`, `ISS-09`):** transação única `FOR SHARE` em `FN-07`, cálculo clínico determinístico de SOFA em `FN-10` e tempo de permanência em `FN-03`.
+4. **Fase 4 — Junta Médica IA (`ISS-10`, `ISS-11`):** `GroqModeloIAService` + fallback determinístico + persistência ACID de `FN-06` com cálculo de discordância (`> 60%`).
+5. **Fase 5 — Validação ao Vivo no Docker PostgreSQL (`ISS-12`, `ISS-13`):** validar todo o fluxo em `docker compose up -d --build` e integrar `POST /api/etl/carregar`.
+6. **Fase 6 — Frontend Clínico Completo (`ISS-14` a `ISS-16`):** painéis clínicos React/TS por fluxo (corpo clínico, paciente/alergias, SOFA, exames, prescrições, Junta Multiagente e auditoria ETL).
+7. **Fase 7 — Testes e CI (`ISS-17`, `ISS-18`):** suíte `pytest` (unitária, integração PostgreSQL e FastAPI `TestClient`), `ruff`, `mypy` e `.github/workflows/ci.yml`.
+8. **Fase 8 — Entrega 3 IMD0401 (`ISS-19` a `ISS-22`):** revisão das Etapas 1–3 no PDF, redação da Etapa 4 (Itens 11–13), `LEIAME.md`, `.zip` limpo validado em máquina limpa e slides PDF (10 min).
 
-1. **Passo 1 — Consumo Completo dos Dados (Web + Massa Pequena no SQLite):**
-   - Manter o consumo web ao vivo do CNES (`CnesWebService`).
-   - Adicionar um serviço de carga inicial para **ANVISA** (medicamentos) e **MIMIC-IV** (pacientes, atendimentos, exames de creatinina `50912` e lactato `50813`) — começando com massa pequena/mocada ou CSVs locais — para que o frontend consiga consultar exames (Spec 1) e prescrever medicamentos (Spec 3) com dados reais no SQLite.
-2. **Passo 2 — Tratamento de Dados Determinístico (Staging, Normalização e Cálculos Clínicos):**
-   - Passar os dados brutos pelas tabelas `stg_*` e registrar registros inválidos em `etl_audit_log`.
-   - Implementar as validações determinísticas no backend:
-     - **1FN/3FN:** explosão/atomicidade de alergias (`paciente_alergia`) e consistência `itemid <-> item_name` (`catalogo_exame`).
-     - **Domínio e Regras `R1–R8`:** faixas numéricas, `CRM`, `co_cnes`, `num_registro` ANVISA, vínculo `lota` (`R1`), existência de atendimento (`R2–R5`) e bloqueio de medicamento inativo (`R8`).
-     - **Motores determinísticos:** cálculo do **escore SOFA (0–24)** (`FN-10`), cálculo de **alerta renal** (`creatinina > 1.5 mg/dL`) e cálculo do **índice de discordância + alerta de viés (`> 60%`)**.
-3. **Passo 3 — DTOs e Contratos Tipados na Arquitetura:**
-   - Criar os DTOs de entrada/saída e entidades tipadas em `domain/` e `application/`, mantendo o `CdssController` e os `Ports` limpos.
-4. **Passo 4 — Implementação do Modelo de IA (`ModeloIAService` com Groq Free):**
-   - Substituir `ModeloIAServiceStub` em `src/cdss_juntamed/services/modelo_ia_service.py` pela integração com a API **Groq Free** (`llama-3.1-8b-instant`), enviando apenas o resumo curto dos exames críticos e diretrizes CONITEC cadastradas no banco (`max_tokens` enxuto e resposta JSON).
-   - Validar que o retorno gera $\ge 2$ pareceres vinculados a diretrizes reais (`R6`, `R7`) e persistir em `sessao_junta`, `parecer_agente` e `fundamenta` em transação única com rollback em falha.
-5. **Passo 5 — Evolução do Frontend, Migração para PostgreSQL (se aplicável) e Testes:**
-   - Conectar o painel React/Vite ao retorno completo da Junta Médica (pareceres + índice de discordância + alerta de viés).
-   - Caso migre para PostgreSQL, implementar `PostgresBancoService` seguindo `BancoPort`, instalar `uv sync --extra postgres` e alterar `DB_BACKEND=postgres` no `.env`.
-   - Rodar testes automatizados (`uv run --extra dev pytest`) e gerar o pacote final da Entrega 3 (`LEIAME.md`, relatório PDF, slides e `.zip`).
+Para o detalhamento completo de tasks e critérios de aceite, consulte [TASKS_E_ISSUES.md](TASKS_E_ISSUES.md).

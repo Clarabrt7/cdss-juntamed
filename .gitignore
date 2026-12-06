@@ -10,13 +10,11 @@ frontend/dist/
 # Variáveis de ambiente
 .env
 
-# Dados públicos brutos, processados e banco SQLite local
+# Dados públicos brutos e processados
 data/raw/*
 !data/raw/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
-data/*.db
-data/*.db-*
 
 # Logs e arquivos temporários
 *.log

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "cdss-juntamed"
 version = "0.1.0"
-description = "CDSS-JuntaMed — MVP Clean Architecture (SQLite/PostgreSQL + React/Vite)"
+description = "CDSS-JuntaMed — Clean Architecture (PostgreSQL + React/Vite)"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -13,10 +13,10 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
+    "psycopg[binary]>=3.1.0",
 ]
 
 [project.optional-dependencies]
-postgres = ["psycopg[binary]>=3.1.0"]
 dev = ["pytest>=8.0.0"]
 
 [tool.hatch.build.targets.wheel]

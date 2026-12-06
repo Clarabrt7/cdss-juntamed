@@ -1,6 +1,6 @@
 # Roadmap, Épicos, Issues e Tasks — CDSS-JuntaMed
 
-Documento consolidado com tudo o que falta no repositório **CDSS-JuntaMed** para sair do MVP atual até o **estado final e primoroso** — cobrindo engenharia de software (backend Clean Architecture, ETL com staging, Junta Multiagente com IA, FastAPI, suporte dual SQLite/PostgreSQL, frontend clínico React/TS, testes e CI) e os requisitos da **Entrega 3 (`docs/entrega_3.pdf`)**.
+Documento consolidado com tudo o que falta no repositório **CDSS-JuntaMed** para sair do MVP atual até o **estado final e primoroso** — cobrindo engenharia de software (backend Clean Architecture, ETL com staging, Junta Multiagente com IA, FastAPI, persistência exclusiva em PostgreSQL 16 via Docker, frontend clínico React/TS, testes e CI) e os requisitos da **Entrega 3 (`docs/entrega_3.pdf`)**.
 
 ---
 
@@ -8,13 +8,13 @@ Documento consolidado com tudo o que falta no repositório **CDSS-JuntaMed** par
 
 | Camada / Área | O que já existe hoje | Lacunas identificadas |
 | :--- | :--- | :--- |
-| **SQL / DDL (`sql/` e `sql/sqlite/`)** | DDL 3FN (`unidade_saude`, `medico`, `lota`, `paciente`, `paciente_alergia`, `atendimento`, `catalogo_exame`, `exame_clinico`, `sessao_junta`, `agente_ia`, `parecer_agente`, `diretriz_clinica`, `fundamenta`, `medicamento`, `prescreve`), staging `stg_*`, `etl_audit_log`, índices e funções PL/pgSQL (`FN-01`..`FN-10`). | `FN-10` no SQL usa fórmula simplificada (`LEAST(24, v_anormais * 2)`); SQLite não possui trigger `R7` nem `PostgresBancoService` conectado; tabelas clínicas (`atendimento`, `exame_clinico`, `medicamento`, `medico`, `lota`, `paciente`) estão com **0 linhas** no `data/cdss_juntamed.db`. |
-| **Domain (`src/cdss_juntamed/domain/`)** | Apenas `DomainError` e os contratos `BancoPort`, `FonteWebPort`, `ModeloIAPort` usando `dict`s crus. | Faltam Entidades, Value Objects, validações de domínio (`idade 0..130`, `CRM`, `co_cnes`, `num_registro`, `escore_sofa 0..24`), exceções especializadas e métodos de `BancoPort` para `FN-01..FN-04`, `FN-06`, `FN-08..FN-10`. |
-| **Application (`src/cdss_juntamed/application/`)** | 5 casos de uso base (`SincronizarCnesUseCase`, `ListarUnidadesUseCase`, `ListarExamesCriticosUseCase`, `ConvocarJuntaUseCase`, `PrescreverComAlertaUseCase`). | Faltam DTOs tipados, casos de uso para `FN-01`, `FN-02`, `FN-03`, `FN-04`, `FN-08`, `FN-09`, `FN-10`, cálculo determinístico de discordância (`> 60%`) e enforcement completo das regras `R1–R8`. |
-| **Services / ETL (`src/cdss_juntamed/services/`)** | `CnesWebService` (apenas estabelecimentos, sem staging), `SqliteBancoService` (parcial), `ModeloIAServiceStub` (lança `NotImplementedError`). | Faltam: ETL via `stg_*` + `etl_audit_log`, carga de corpo clínico CNES (`medico`/`lota`), ETL ANVISA, ETL MIMIC-IV Demo, integração Groq Free + fallback determinístico, atomicidade única em `FN-07` no SQLite, e `PostgresBancoService`. |
-| **Controller / API (`src/cdss_juntamed/controller/`)** | `CdssController` + `http_api.py` em `BaseHTTPRequestHandler` (6 rotas básicas). | Falta migração para **FastAPI** (já listado em `requirements.txt`, ausente no `pyproject.toml`), validação de payloads/query params, Swagger `/docs` e rotas para `FN-01..FN-10` e auditoria ETL. |
-| **Frontend (`frontend/src/`)** | `App.tsx`, `ArchitectureDiagram.tsx`, `apiClient.ts` e `types/api.ts` com formulário básico de teste. | Interface ainda exibe `JSON.stringify` bruto, `hadm_id` fixo, botão stub da Junta, sem fluxo clínico de seleção de atendimento, sem badge SOFA, sem cards de pareceres/discordância/CONITEC, sem visualização de alergias/prescrições/auditoria ETL. |
-| **Testes, Qualidade e CI** | Nenhum arquivo de teste (`tests/` inexistente), sem CI. | Faltam testes unitários e de integração (`pytest`), lint/type-check (`ruff`, `mypy`) e pipeline automatizado. |
+| **SQL / DDL (`sql/`)** | DDL 3FN (`unidade_saude`, `medico`, `lota`, `paciente`, `paciente_alergia`, `atendimento`, `catalogo_exame`, `exame_clinico`, `sessao_junta`, `agente_ia`, `parecer_agente`, `diretriz_clinica`, `fundamenta`, `medicamento`, `prescreve`), staging `stg_*`, `etl_audit_log`, índices, funções PL/pgSQL (`FN-01`..`FN-10`), trigger `DEFERRABLE` `R7` e Docker (`Dockerfile.postgres` + `docker-compose.yml`). | `FN-10` no SQL usa fórmula simplificada (`LEAST(24, v_anormais * 2)`); tabelas clínicas (`atendimento`, `exame_clinico`, `medicamento`, `medico`, `lota`, `paciente`) aguardam carga das fontes públicas via ETL/staging. |
+| **Domain (`src/cdss_juntamed/domain/`)** | Exceções (`DomainError`, `ValidationError`, `NotFoundError`, `BusinessRuleError`, `ConflictError`) e os contratos `BancoPort`, `FonteWebPort`, `ModeloIAPort` atualizados para `FN-01`..`FN-10`. | Faltam Entidades, Value Objects, validações de domínio (`idade 0..130`, `CRM`, `co_cnes`, `num_registro`, `escore_sofa 0..24`), exceções especializadas em `domain/exceptions.py` com código da regra `R1–R8` e tipagem de `BancoPort` sem `dict`s crus. |
+| **Application (`src/cdss_juntamed/application/`)** | Casos de uso base para `FN-01`..`FN-10`, listagens clínicas, validação de junta e auditoria ETL (`use_cases.py`). | Faltam DTOs tipados (`dtos.py`), atomicidade única em `PrescreverComAlertaUseCase` (`FN-07`), cálculo determinístico do escore SOFA (`FN-10`), persistência/cálculo de discordância (`> 60%`) em `ConvocarJuntaUseCase` (`FN-06`) e enforcement completo das regras `R1–R8`. |
+| **Services / ETL (`src/cdss_juntamed/services/`)** | `PostgresBancoService` (implementando `BancoPort` exclusivamente via PostgreSQL / `psycopg`), `CnesWebService` (apenas estabelecimentos, sem staging), `ModeloIAServiceStub` (lança `NotImplementedError`). | Faltam: ETL via `stg_*` + `etl_audit_log`, carga de corpo clínico CNES (`medico`/`lota`), ETL ANVISA, ETL MIMIC-IV Demo, script `scripts/carregar_dados.py`, integração Groq Free + fallback determinístico e atomicidade única `FOR SHARE` em `FN-07`. |
+| **Controller / API (`src/cdss_juntamed/controller/`)** | `CdssController`, schemas Pydantic v2 (`schemas.py`) e aplicação **FastAPI** (`http_api.py` + `uvicorn`, Swagger `/docs` e handlers globais de erro). | Falta endpoint `POST /api/etl/carregar` (após Épico 2) e preservar o tipo exato de `DomainError` em `CdssController.listar_exames_criticos` e `CdssController.prescrever`. |
+| **Frontend (`frontend/src/`)** | `App.tsx`, `ArchitectureDiagram.tsx`, `apiClient.ts` e `types/api.ts` com formulário básico de teste apontando para PostgreSQL. | Interface ainda exibe `JSON.stringify` bruto, `hadm_id` fixo, botão stub da Junta, sem fluxo clínico de seleção de atendimento, sem badge SOFA, sem cards de pareceres/discordância/CONITEC, sem visualização de alergias/prescrições/auditoria ETL. |
+| **Testes, Qualidade e CI** | Nenhum arquivo de teste (`tests/` inexistente), sem CI. | Faltam testes unitários e de integração PostgreSQL (`pytest`), lint/type-check (`ruff`, `mypy`) e pipeline automatizado. |
 | **Entrega 3 (`docs/entrega_3.pdf`)** | `docs/Entrega 1 e 2 ja feitas - Banco de Dados.pdf` (Etapas 1–3). | Faltam: correções e histórico no PDF das Etapas 1–3, Diagrama Chen legível no PDF, Etapa 4 (Itens 11–13), `LEIAME.md` validado em máquina limpa, `.zip` limpo com script de carga e slides PDF (10 min). |
 
 ---
@@ -57,9 +57,9 @@ flowchart LR
 #### `ISS-02` — Enforçar Regras `R1–R8` e especializar exceções de domínio
 - **Prioridade:** `P0 - Crítico` | **Labels:** `backend`, `domain`, `business-rules`
 - **Dependências:** `ISS-01`
-- **Contexto:** Atualmente apenas `R8` tem validação parcial em `PrescreverComAlertaUseCase`; erros de FK no SQLite (ex.: prescrever para `hadm_id` inexistente) geram `sqlite3.IntegrityError` sem tratamento adequado.
+- **Contexto:** Atualmente apenas `R8` e checagens pontuais em `PostgresBancoService`/`UseCases` estão presentes; erros em `listar_exames_criticos` e `prescrever` ainda são capturados no `CdssController` como `{"ok": False, "erro": ...}`.
 - **Tasks:**
-  - [ ] Especializar `DomainError` em `src/cdss_juntamed/domain/exceptions.py`: `ValidationError`, `NotFoundError`, `BusinessRuleError` (carregando código da regra `R1`..`R8`), `ConflictError`.
+  - [ ] Consolidar exceções especializadas em `src/cdss_juntamed/domain/exceptions.py` carregando código explícito da regra (`R1`..`R8`), mantendo compatibilidade com `ValidationError`, `NotFoundError`, `BusinessRuleError` e `ConflictError`.
   - [ ] Implementar verificações explícitas no domínio/aplicação para:
     - [ ] **R1:** médico e unidade vinculados em `lota` antes de abrir atendimento (`FN-02`).
     - [ ] **R2 / R3:** existência de `paciente` e `medico` no `ATENDIMENTO`.
@@ -135,19 +135,19 @@ flowchart LR
 
 ### ÉPICO 3 — Catálogo Completo de Funções (`FN-01` a `FN-10`) e Transações ACID
 
-#### `ISS-07` — Implementar funções faltantes do catálogo (`FN-01`, `FN-02`, `FN-03`, `FN-04`, `FN-08`, `FN-09`) e ajustar `FN-05`
+#### `ISS-07` — Refinar catálogo (`FN-01`..`FN-05`, `FN-08`, `FN-09`) com DTOs tipados e paridade PL/pgSQL
 - **Prioridade:** `P0 - Crítico` | **Labels:** `backend`, `sql`, `use-cases`
 - **Dependências:** `ISS-01`, `ISS-02`
-- **Contexto:** Das 10 funções especificadas na Entrega 2, apenas `FN-05` (parcial), `FN-06` (stub) e `FN-07` (parcial) existem no backend Python.
+- **Contexto:** Os adaptadores e rotas HTTP para `FN-01`..`FN-05`, `FN-08`, `FN-09` e listagens de apoio já estão conectados ao `PostgresBancoService`, mas ainda operam com `dict`s crus e `FN-03` em `sql/04_funcoes_transacoes.sql` não retorna alergias/tempo de permanência.
 - **Tasks:**
-  - [ ] **`FN-01` (`autenticar_e_consultar_corpo_clinico`):** consultar `medico` + `lota` + `unidade_saude` por `crm` (e filtro opcional `co_cnes`).
-  - [ ] **`FN-02` (`abrir_atendimento_clinico`):** validar `R1` (`lota`), `R2` (`paciente`), `R3` (`medico`) e inserir novo `atendimento` com `escore_sofa = 0`.
-  - [ ] **`FN-03` (`consultar_historico_paciente`):** retornar ficha de `paciente`, lista de alergias (`paciente_alergia`) e histórico cronológico de `atendimento` (incluindo tempo de permanência calculado quando houver `dischtime`).
-  - [ ] **`FN-04` (`registrar_resultado_exame`):** em transação isolada (`BEGIN IMMEDIATE` no SQLite / `FOR UPDATE` no Postgres), garantir existência do `atendimento`, fazer upsert do item em `catalogo_exame`, calcular `seq_exame = COALESCE(MAX(seq_exame), 0) + 1`, computar `flag_anormal` e inserir em `exame_clinico`.
-  - [ ] **`FN-05` (`listar_exames_criticos_atendimento`):** adicionar suporte real ao parâmetro `apenas_anormais: bool = True` (hoje fixo em `flag_anormal = 1`).
-  - [ ] **`FN-08` (`consultar_deliberacoes_junta`):** listar sessões de junta de um atendimento ou detalhar uma sessão (`id_sessao`) com `parecer_agente`, `agente_ia` e `diretriz_clinica` via `fundamenta`.
-  - [ ] **`FN-09` (`buscar_diretrizes_clinicas_ativas`):** filtrar `diretriz_clinica` por termo clínico.
-  - [ ] Adicionar métodos de listagem de apoio à UI (`listar_atendimentos`, `listar_medicamentos`, `listar_prescricoes_atendimento`, `listar_audit_log`).
+  - [x] **`FN-01` (`autenticar_e_consultar_corpo_clinico`):** consultar `medico` + `lota` + `unidade_saude` por `crm` (e filtro opcional `co_cnes`).
+  - [x] **`FN-02` (`abrir_atendimento_clinico`):** validar `R1` (`lota`), `R2` (`paciente`), `R3` (`medico`) e inserir novo `atendimento` com `escore_sofa = 0`.
+  - [ ] **`FN-03` (`consultar_historico_paciente`):** retornar ficha de `paciente`, lista de alergias (`paciente_alergia`) e histórico cronológico de `atendimento` com cálculo explícito de tempo de permanência quando houver `dischtime`.
+  - [x] **`FN-04` (`registrar_resultado_exame`):** em transação isolada (`FOR UPDATE` no Postgres via PL/pgSQL), garantir existência do `atendimento`, fazer upsert do item em `catalogo_exame`, calcular `seq_exame = COALESCE(MAX(seq_exame), 0) + 1`, computar `flag_anormal` e inserir em `exame_clinico`.
+  - [x] **`FN-05` (`listar_exames_criticos_atendimento`):** adicionar suporte real ao parâmetro `apenas_anormais: bool = True`.
+  - [x] **`FN-08` (`consultar_deliberacoes_junta`):** listar sessões de junta de um atendimento ou detalhar uma sessão (`id_sessao`) com `parecer_agente`, `agente_ia` e `diretriz_clinica` via `fundamenta`.
+  - [x] **`FN-09` (`buscar_diretrizes_clinicas_ativas`):** filtrar `diretriz_clinica` por termo clínico.
+  - [x] Adicionar métodos de listagem de apoio à UI (`listar_atendimentos`, `listar_medicamentos`, `listar_prescricoes_atendimento`, `listar_auditoria_etl`).
 - **Critérios de Aceite:**
   - Todas as 10 entidades do ERD estão cobertas e operacionais via casos de uso Python tipados.
   - `FN-04` serializa `seq_exame` sem colisão sob chamadas concorrentes.
@@ -155,15 +155,15 @@ flowchart LR
 #### `ISS-08` — Corrigir atomicidade e isolamento da Spec 3 (`FN-07` — `prescrever_medicamento_com_alerta`)
 - **Prioridade:** `P0 - Crítico` | **Labels:** `backend`, `transactions`, `spec-3`
 - **Dependências:** `ISS-01`, `ISS-02`
-- **Contexto:** Hoje `PrescreverComAlertaUseCase` faz 3 chamadas separadas ao `SqliteBancoService` (`buscar_medicamento`, `buscar_ultima_creatinina`, `registrar_prescricao`), abrindo 3 conexões distintas. Isso quebra o isolamento exigido pela Spec 3 (um exame de creatinina novo pode entrar entre a leitura e a gravação), não valida previamente a existência do `hadm_id` e não retorna `mensagem_orientativa`. Além disso, a PK `(hadm_id, num_registro, data_prescricao)` com `datetime('now')` em segundos pode colidir se prescrito duas vezes no mesmo segundo.
+- **Contexto:** Hoje `PrescreverComAlertaUseCase` ainda faz 3 chamadas separadas ao `PostgresBancoService` (`buscar_medicamento`, `buscar_ultima_creatinina`, `registrar_prescricao`), abrindo 3 conexões distintas. Isso quebra o isolamento exigido pela Spec 3 (um exame de creatinina novo pode entrar entre a leitura e a gravação), apesar da função PL/pgSQL `prescrever_medicamento_com_alerta` já implementar `FOR SHARE` no PostgreSQL.
 - **Tasks:**
-  - [ ] Mover a operação transacional de `FN-07` para um método atômico único em `BancoPort` / `SqliteBancoService` (`prescrever_com_alerta_atomico`):
-    - [ ] Abrir transação `BEGIN IMMEDIATE` (SQLite) / `BEGIN` com `FOR SHARE` (Postgres).
+  - [ ] Mover a operação transacional de `FN-07` para um método atômico único em `BancoPort` / `PostgresBancoService` (`prescrever_com_alerta_atomico`), utilizando a transação única `FOR SHARE` no PostgreSQL (`prescrever_medicamento_com_alerta` ou query equivalente retornando também `creatinina`, `nome_produto` e `categoria_risco_renal`):
+    - [ ] Abrir transação única (`BEGIN` com `FOR SHARE` em `medicamento` e última creatinina).
     - [ ] Verificar existência de `atendimento(hadm_id)` (`NotFoundError` se ausente).
     - [ ] Ler `medicamento(num_registro)` e validar `situacao_registro == 'VALIDO'` (`R8`).
     - [ ] Ler última creatinina (`itemid = 50912`) dentro da mesma transação.
     - [ ] Calcular `alerta_renal` (`categoria_risco_renal in ('MODERADO', 'ALTO') and creatinina > 1.5`) e gerar `mensagem_orientativa` clínica.
-    - [ ] Inserir em `prescreve` usando timestamp com precisão de milissegundos/ISO-8601 (ou `strftime('%Y-%m-%d %H:%M:%f', 'now')` no SQLite) para evitar colisão de PK em gravações rápidas consecutivas.
+    - [ ] Inserir em `prescreve` usando `CLOCK_TIMESTAMP()` (ou precisão de microssegundos) para evitar colisão de PK em gravações rápidas consecutivas na mesma transação/sessão.
   - [ ] Retornar `status_prescricao`, `alerta_renal`, `creatinina`, `nome_produto`, `categoria_risco_renal` e `mensagem_orientativa`.
 - **Critérios de Aceite:**
   - Toda a leitura + validação + gravação de `FN-07` ocorre em transação única sem janelas de race condition.
@@ -172,7 +172,7 @@ flowchart LR
 #### `ISS-09` — Implementar Motor Determinístico do Escore SOFA (`FN-10` — `calcular_escore_gravidade_sofa`)
 - **Prioridade:** `P0 - Crítico` | **Labels:** `backend`, `clinical-logic`, `sql`
 - **Dependências:** `ISS-07`
-- **Contexto:** No `sql/04_funcoes_transacoes.sql` linha 297, `FN-10` usa `v_sofa := LEAST(24, v_anormais * 2)`, que é um placeholder não clínico, e a função sequer existe no backend Python/SQLite.
+- **Contexto:** No `sql/04_funcoes_transacoes.sql` linha 297, `FN-10` usa `v_sofa := LEAST(24, v_anormais * 2)`, que é um placeholder não clínico; o adaptador atual apenas delega para essa função simplificada.
 - **Tasks:**
   - [ ] Implementar cálculo clínico determinístico do escore SOFA (0–24) em módulo de domínio (`domain/clinical_scores.py`), pontuando os subescores laboratoriais disponíveis nos exames mais recentes do atendimento:
     - [ ] **Renal (Creatinina `50912` mg/dL):** `<1.2` (0), `1.2–1.9` (+1), `2.0–3.4` (+2), `3.5–4.9` (+3), `>=5.0` (+4).
@@ -221,43 +221,43 @@ flowchart LR
 
 ---
 
-### ÉPICO 5 — Evolução da API HTTP (FastAPI) e Suporte Dual SQLite + PostgreSQL
+### ÉPICO 5 — Evolução da API HTTP (FastAPI) e PostgreSQL via Docker
 
 #### `ISS-12` — Migrar `http_api.py` para FastAPI com validação Pydantic, OpenAPI e padronização de dependências
 - **Prioridade:** `P1 - Alto` | **Labels:** `api`, `fastapi`, `backend`
 - **Dependências:** `ISS-07`, `ISS-08`, `ISS-09`, `ISS-11`
-- **Contexto:** `http_api.py` usa `BaseHTTPRequestHandler` (não valida tipos de query/body, pode lançar exceção em JSON malformado ou `limite=abc`), enquanto `requirements.txt` já lista `fastapi` e `uvicorn[standard]` (mas `pyproject.toml` ainda não os inclui).
+- **Contexto:** A aplicação FastAPI (`http_api.py`), os schemas Pydantic (`schemas.py`) e as dependências no `pyproject.toml` já foram implementados, restando apenas conectar o endpoint de carga completa de ETL (`POST /api/etl/carregar`) quando o Épico 2 for finalizado.
 - **Tasks:**
-  - [ ] Adicionar `fastapi>=0.115.0` e `uvicorn[standard]>=0.32.0` às dependências principais em `pyproject.toml` e atualizar `uv.lock` (e manter `requirements.txt` sincronizado via `uv export` ou documentado).
-  - [ ] Criar aplicação FastAPI em `src/cdss_juntamed/controller/http_api.py` (mantendo `run_api.py` funcionando na porta `8000` com `uvicorn`).
+  - [x] Adicionar `fastapi>=0.115.0` e `uvicorn[standard]>=0.32.0` às dependências principais em `pyproject.toml` e atualizar `uv.lock`.
+  - [x] Criar aplicação FastAPI em `src/cdss_juntamed/controller/http_api.py` (mantendo `run_api.py` funcionando na porta `8000` com `uvicorn`).
   - [ ] Mapear todas as rotas REST com schemas Pydantic de request/response:
-    - [ ] `GET /health`
-    - [ ] `POST /api/cnes/sincronizar` e `POST /api/etl/carregar`
-    - [ ] `GET /api/etl/auditoria` (consulta `etl_audit_log`)
-    - [ ] `GET /api/unidades`, `GET /api/corpo-clinico` (`FN-01`)
-    - [ ] `GET /api/pacientes/{subject_id}/historico` (`FN-03`)
-    - [ ] `GET /api/atendimentos`, `POST /api/atendimentos` (`FN-02`)
-    - [ ] `GET /api/atendimentos/{hadm_id}/exames-criticos` (`FN-05`), `POST /api/atendimentos/{hadm_id}/exames` (`FN-04`)
-    - [ ] `POST /api/atendimentos/{hadm_id}/sofa` (`FN-10`)
-    - [ ] `GET /api/medicamentos`, `GET /api/atendimentos/{hadm_id}/prescricoes`, `POST /api/atendimentos/{hadm_id}/prescrever` (`FN-07`)
-    - [ ] `POST /api/atendimentos/{hadm_id}/junta` (`FN-06`), `GET /api/atendimentos/{hadm_id}/juntas`, `GET /api/juntas/{id_sessao}` (`FN-08`), `POST /api/juntas/{id_sessao}/validar`
-    - [ ] `GET /api/diretrizes` (`FN-09`)
-  - [ ] Adicionar exception handlers globais mapeando `ValidationError` $\rightarrow$ `400`, `NotFoundError` $\rightarrow$ `404`, `BusinessRuleError` / `ConflictError` $\rightarrow$ `409`, falhas externas $\rightarrow$ `502`.
+    - [x] `GET /health`
+    - [x] `POST /api/cnes/sincronizar`
+    - [ ] `POST /api/etl/carregar` (carga completa CNES + ANVISA + MIMIC-IV do Épico 2)
+    - [x] `GET /api/etl/auditoria` (consulta `etl_audit_log`)
+    - [x] `GET /api/unidades`, `GET /api/corpo-clinico` (`FN-01`)
+    - [x] `GET /api/pacientes/{subject_id}/historico` (`FN-03`)
+    - [x] `GET /api/atendimentos`, `POST /api/atendimentos` (`FN-02`)
+    - [x] `GET /api/atendimentos/{hadm_id}/exames-criticos` (`FN-05`), `POST /api/atendimentos/{hadm_id}/exames` (`FN-04`)
+    - [x] `POST /api/atendimentos/{hadm_id}/sofa` (`FN-10`)
+    - [x] `GET /api/medicamentos`, `GET /api/atendimentos/{hadm_id}/prescricoes`, `POST /api/atendimentos/{hadm_id}/prescrever` (`FN-07`)
+    - [x] `POST /api/atendimentos/{hadm_id}/junta` (`FN-06`), `GET /api/atendimentos/{hadm_id}/juntas`, `GET /api/juntas/{id_sessao}` (`FN-08`), `POST /api/juntas/{id_sessao}/validar`
+    - [x] `GET /api/diretrizes` (`FN-09`)
+  - [x] Adicionar exception handlers globais mapeando `ValidationError` $\rightarrow$ `400`, `NotFoundError` $\rightarrow$ `404`, `BusinessRuleError` / `ConflictError` $\rightarrow$ `409`, falhas externas $\rightarrow$ `502`.
 - **Critérios de Aceite:**
   - Swagger UI acessível em `/docs` com todos os endpoints documentados.
   - Nenhum erro de payload inválido devolve 500; proxy do Vite (`/health`, `/api`) continua funcionando sem alterações de porta.
 
-#### `ISS-13` — Implementar `PostgresBancoService` e ambiente `docker-compose.yml` (PostgreSQL)
+#### `ISS-13` — Implementar `PostgresBancoService` e ambiente `docker-compose.yml` (PostgreSQL exclusivo)
 - **Prioridade:** `P1 - Alto` | **Labels:** `database`, `postgresql`, `docker`
 - **Dependências:** `ISS-07`, `ISS-08`, `ISS-09`, `ISS-11`
-- **Contexto:** Os scripts `sql/01..05` em PostgreSQL já existem e são o alvo principal descrito no projeto lógico (Entrega 3, Item 11), mas `dependencies/container.py` ainda levanta `NotImplementedError` para `DB_BACKEND=postgres`.
+- **Contexto:** O suporte a SQLite foi totalmente removido e o sistema agora opera exclusivamente via **PostgreSQL 16** (`sql/01..05`, `Dockerfile.postgres`, `docker-compose.yml` e `PostgresBancoService`).
 - **Tasks:**
-  - [ ] Implementar `src/cdss_juntamed/services/postgres_service.py` cumprindo integralmente `BancoPort` usando `psycopg` (pool/conexão, transações explícitas e chamadas diretas às funções PL/pgSQL `FN-01`..`FN-10` definidas em `sql/04_funcoes_transacoes.sql`).
-  - [ ] Implementar inicialização idempotente no PostgreSQL (ou execução de `sql/01..05` quando o banco ainda estiver vazio).
-  - [ ] Habilitar `DB_BACKEND=postgres` em `src/cdss_juntamed/dependencies/container.py` lendo `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` do `.env`.
-  - [ ] Criar `docker-compose.yml` com serviço `postgres:16-alpine` (montando `sql/01..05` em `/docker-entrypoint-initdb.d/`, volume persistente e `healthcheck`).
-- **Critérios de Aceite:**
-  - Alternar `DB_BACKEND=sqlite` $\leftrightarrow$ `DB_BACKEND=postgres` no `.env` funciona de forma transparente para toda a API e para o frontend, inclusive acionando o trigger `DEFERRABLE` de `R7` no PostgreSQL.
+  - [x] Implementar `src/cdss_juntamed/services/postgres_service.py` cumprindo integralmente `BancoPort` usando `psycopg` (transações explícitas e chamadas às funções PL/pgSQL `sql/04_funcoes_transacoes.sql`).
+  - [x] Implementar inicialização idempotente no PostgreSQL (executando `sql/01..05` caso o banco ainda esteja vazio).
+  - [x] Conectar exclusivamente `PostgresBancoService` em `src/cdss_juntamed/dependencies/container.py` lendo `DATABASE_URL` ou `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` do `.env`.
+  - [x] Criar `docker-compose.yml` e `Dockerfile.postgres` com serviço `postgres:16-alpine` (copiando `sql/01..05` para `/docker-entrypoint-initdb.d/`, volume persistente e `healthcheck`).
+  - [ ] Validar execução ponta a ponta com `docker compose up -d` ativo em ambiente com daemon Docker em execução.
 
 ---
 
@@ -299,8 +299,8 @@ flowchart LR
 - **Dependências:** `ISS-14`, `ISS-15`
 - **Contexto:** `ArchitectureDiagram.tsx` ainda mostra "Application (sem DTOs ainda)" e "Modelo IA (Stub / Groq Free a fazer)", e não há visibilidade na UI sobre os dados carregados por ETL nem sobre `etl_audit_log`.
 - **Tasks:**
-  - [ ] Criar aba/visão `DataGovernancePanel.tsx`: botões de sincronização CNES e carga ETL, contadores por tabela, visualizador da tabela `etl_audit_log` (registros rejeitados e motivos) e indicador do backend ativo (`SQLite` vs `PostgreSQL`).
-  - [ ] Atualizar `frontend/src/components/ArchitectureDiagram.tsx` para refletir a arquitetura final completa (React/Vite $\rightarrow$ FastAPI $\rightarrow$ Application + DTOs $\rightarrow$ Domain Ports/R1–R8 $\rightarrow$ SQLite/Postgres + ETL Staging + Groq/Fallback).
+  - [ ] Criar aba/visão `DataGovernancePanel.tsx`: botões de sincronização CNES e carga ETL, contadores por tabela, visualizador da tabela `etl_audit_log` (registros rejeitados e motivos) e indicador do status do PostgreSQL.
+  - [ ] Atualizar `frontend/src/components/ArchitectureDiagram.tsx` para refletir a arquitetura final completa (React/Vite $\rightarrow$ FastAPI $\rightarrow$ Application + DTOs $\rightarrow$ Domain Ports/R1–R8 $\rightarrow$ PostgreSQL + ETL Staging + Groq/Fallback).
   - [ ] Polimento visual em `frontend/src/index.css`: hierarquia tipográfica hospitalar, estados de carregamento (skeleton/spinner), empty states instrutivos, mensagens de erro amigáveis e responsividade mobile/desktop.
   - [ ] Auditoria de Acessibilidade (WCAG AA): contraste de texto/badges, foco visível por teclado, `aria-live` para alertas renais e alertas de viés, `aria-label` nos controles e tabelas semânticas.
 - **Critérios de Aceite:**
@@ -316,24 +316,23 @@ flowchart LR
 - **Dependências:** `ISS-06`, `ISS-08`, `ISS-09`, `ISS-11`, `ISS-12`
 - **Contexto:** `pyproject.toml` já declara `dev = ["pytest>=8.0.0"]`, mas ainda não existe nenhum diretório `tests/` nem casos de teste no repositório.
 - **Tasks:**
-  - [ ] Criar estrutura `tests/unit/`, `tests/integration/` e `tests/conftest.py` (usando SQLite temporário por teste).
+  - [ ] Criar estrutura `tests/unit/`, `tests/integration/` e `tests/conftest.py` (usando banco de teste/rollback isolado no PostgreSQL para integração e mocks para unitários).
   - [ ] **Testes Unitários:**
     - [ ] Validações de Entidades e Value Objects (`idade`, `crm`, `co_cnes`, `num_registro`).
     - [ ] Motor determinístico de escore SOFA (`0–24`) e categorias de risco.
     - [ ] Cálculo de `indice_discordancia` e disparo do alerta `> 60%`.
     - [ ] Sanitização ETL (sniffer CSV `,`/`;`, encoding `latin-1`, vírgula decimal `"1,5"`, explosão 1FN de alergias).
-  - [ ] **Testes de Integração (Banco SQLite + Regras R1–R8):**
+  - [ ] **Testes de Integração (PostgreSQL + Regras R1–R8):**
     - [ ] Fluxo completo `FN-01` a `FN-10`.
-    - [ ] Concorrência/serialização de `seq_exame` em `FN-04`.
-    - [ ] Atomicidade da Spec 2 (`FN-06`): garantir `ROLLBACK` total quando `< 2` pareceres (`R6`) ou `id_diretriz` inválido (`R7`).
-    - [ ] Atomicidade e bloqueio `R8` da Spec 3 (`FN-07`): medicamento inativo rejeitado; risco `ALTO` + creatinina `> 1.5` gera `alerta_renal = True`; creatinina `<= 1.5` gera `alerta_renal = False`.
+    - [ ] Concorrência/serialização de `seq_exame` em `FN-04` (`FOR UPDATE`).
+    - [ ] Atomicidade da Spec 2 (`FN-06`): garantir `ROLLBACK` total quando `< 2` pareceres (`R6`) ou `id_diretriz` inválido (`R7` via trigger `DEFERRABLE`).
+    - [ ] Atomicidade e bloqueio `R8` da Spec 3 (`FN-07` com `FOR SHARE`): medicamento inativo rejeitado; risco `ALTO` + creatinina `> 1.5` gera `alerta_renal = True`; creatinina `<= 1.5` gera `alerta_renal = False`.
     - [ ] Gravação de rejeições em `etl_audit_log` sem abortar lote válido.
   - [ ] **Testes de API e Mocks:**
     - [ ] Testar endpoints FastAPI via `TestClient` (200/201/400/404/409/422).
     - [ ] Testar `CnesWebService` e `GroqModeloIAService` com mocks HTTP (sucesso, timeout e fallback determinístico).
-  - [ ] **Testes PostgreSQL (marcador `@pytest.mark.postgres`):** validar `PostgresBancoService` e trigger `DEFERRABLE` da regra `R7` quando `DATABASE_URL`/Postgres estiver ativo.
 - **Critérios de Aceite:**
-  - `uv run --extra dev pytest` executa toda a suíte unitária e de integração SQLite/API com 100% de aprovação.
+  - `uv run --extra dev pytest` executa toda a suíte unitária e de integração PostgreSQL/API com 100% de aprovação.
 
 #### `ISS-18` — Configurar Ferramentas de Qualidade (`ruff`, `mypy`) e Pipeline CI (`.github/workflows/ci.yml`)
 - **Prioridade:** `P2 - Médio` | **Labels:** `ci`, `lint`, `devops`
@@ -373,7 +372,7 @@ flowchart LR
 - **Contexto:** Falta redigir toda a Parte V (Etapa 4 · Projeto Lógico e Protótipo) conforme os itens 11, 12 e 13 de `docs/entrega_3.pdf`.
 - **Tasks:**
   - [ ] **Item 11 — A escolha do banco de dados:**
-    - [ ] Especificar modelo relacional (OLTP), SGBD e versão (**PostgreSQL 16** via Docker / execução local, com adaptador **SQLite 3** no MVP via `BancoPort`), explicando como é executado.
+    - [ ] Especificar modelo relacional (OLTP), SGBD e versão (**PostgreSQL 16** via Docker / execução local), explicando como é executado.
     - [ ] Justificar com base nas funções da Etapa 3 (`FN-01`..`FN-10`): integridade referencial rígida (`R1`–`R8`), atomicidade ACID multi-tabela (`FN-06`), locks explícitos (`FOR UPDATE` em `FN-04`, `FOR SHARE` em `FN-07`) e constraint trigger `DEFERRABLE` (`R7`).
     - [ ] Descrever **o preço da escolha** em relação a modelo alternativo (ex.: Banco de Documentos / MongoDB ou Grafo) — rigidez de schema para dados heterogêneos clínicos e necessidade de `JOIN`s — e como o grupo contorna (tabelas `stg_*` flexíveis + `catalogo_exame` 3FN + JSON estruturado na camada de IA antes da persistência).
   - [ ] **Item 12 — O esquema lógico:**
@@ -382,7 +381,7 @@ flowchart LR
     - [ ] Incluir o **DDL completo** legível dentro do PDF e justificar cada índice criado (`sql/03_indices.sql`) ligando às funções da Etapa 3.
   - [ ] **Item 13 — O protótipo da aplicação:**
     - [ ] Para cada função principal (especialmente Specs 1, 2 e 3, mais `FN-01`..`FN-10`), apresentar a query/comando SQL real enviado ao banco, um exemplo real de execução com saída capturada e explicação passo a passo.
-    - [ ] Documentar as **diferenças entre o especificado nas etapas anteriores e o implementado**, com o motivo de cada mudança (ex.: adoção de `BancoPort` + SQLite para portabilidade do MVP, `Groq` + fallback determinístico, `catalogo_exame` e `paciente_alergia`).
+    - [ ] Documentar as **diferenças entre o especificado nas etapas anteriores e o implementado**, com o motivo de cada mudança (ex.: `Groq` + fallback determinístico, `catalogo_exame`, `paciente_alergia` e `stg_*`/`etl_audit_log`).
 - **Critérios de Aceite:**
   - PDF final gerado e revisado atendendo a 100% da rubrica de `docs/entrega_3.pdf` (Justificativa + Rastreabilidade entre regras, ERD, funções, esquema e código).
 
@@ -392,12 +391,12 @@ flowchart LR
 - **Contexto:** Itens 02(e) e 13(a) de `docs/entrega_3.pdf` exigem que o `.zip` contenha código da aplicação, DDL, script de carga e um `LEIAME` explicando como subir o banco, carregar os dados da fonte e rodar a aplicação numa máquina limpa — **sem incluir a base pública inteira no `.zip`**.
 - **Tasks:**
   - [ ] Escrever `LEIAME.md` objetivo na raiz com instruções passo a passo:
-    - [ ] Pré-requisitos (`uv`, Node.js 20+, Docker opcional para PostgreSQL).
-    - [ ] Configuração do `.env` (SQLite padrão zero-config e opção PostgreSQL via Docker).
+    - [ ] Pré-requisitos (`uv`, Node.js 20+, Docker / PostgreSQL 16).
+    - [ ] Configuração do `.env` e inicialização do PostgreSQL via `docker compose up -d`.
     - [ ] Execução do script de carga pública (`scripts/carregar_dados.py`).
     - [ ] Inicialização do backend (`run_api.py`), frontend (`npm run dev`) e execução dos testes (`pytest`).
     - [ ] Roteiro de teste rápido das funções principais (`Spec 1`, `Spec 2`, `Spec 3`).
-  - [ ] Criar script `scripts/gerar_zip_entrega.py` que monta o `.zip` limpo excluindo `.git`, `.venv`, `node_modules`, `frontend/dist`, `.pytest_cache`, `.env`, `data/*.db*` e arquivos brutos pesados (`data/raw/`), mantendo apenas código, `sql/`, `scripts/`, `frontend/src`, `pyproject.toml`, `uv.lock`, `docker-compose.yml` e `LEIAME.md`.
+  - [ ] Criar script `scripts/gerar_zip_entrega.py` que monta o `.zip` limpo excluindo `.git`, `.venv`, `node_modules`, `frontend/dist`, `.pytest_cache`, `.env` e arquivos brutos pesados (`data/raw/`), mantendo apenas código, `sql/`, `scripts/`, `frontend/src`, `pyproject.toml`, `uv.lock`, `Dockerfile.postgres`, `docker-compose.yml` e `LEIAME.md`.
   - [ ] Realizar **teste de máquina limpa**: descompactar o `.zip` em um diretório isolado `/tmp/teste_limpo`, seguir literalmente o `LEIAME.md` e validar carga + execução completa.
 - **Critérios de Aceite:**
   - `.zip` gerado com tamanho enxuto (sem base pública inteira nem `node_modules`/`.venv`).
@@ -413,7 +412,7 @@ flowchart LR
     - [ ] Fontes públicas (OpenDataSUS/CNES, ANVISA, PhysioNet MIMIC-IV Demo) e ETL com staging.
     - [ ] ERD na notação de Chen + principais decisões de modelagem (`EXAME_CLINICO`/`PARECER_AGENTE` fracas, `DIRETRIZ_CLINICA` forte para R7, `PRESCREVE` N:M).
     - [ ] Funções principais (`Spec 1`, `Spec 2`, `Spec 3`) e transações/índices.
-    - [ ] Escolha do banco (PostgreSQL + `BancoPort`/SQLite) + preço da escolha + esquema lógico 3FN.
+    - [ ] Escolha do banco (PostgreSQL 16 + `BancoPort`) + preço da escolha + esquema lógico 3FN.
   - [ ] Preparar roteiro cronometrado de **10 minutos** (ex.: 6 min explicação + 3 min demonstração ao vivo no painel + 1 min conclusão) com fallback caso haja falha de rede durante a apresentação.
   - [ ] Exportar slides em PDF e revisar perguntas técnicas prováveis do docente para todos os membros do grupo.
 - **Critérios de Aceite:**
@@ -425,7 +424,7 @@ flowchart LR
 
 - [ ] **Arquitetura e Código:** Clean Architecture com Entidades/Value Objects/DTOs tipados, `R1–R8` validados no domínio e zero `dict`s opacos entre camadas.
 - [ ] **Dados e ETL:** 3 fontes públicas (CNES, ANVISA, MIMIC-IV Demo) passando por `stg_*` e `etl_audit_log`, respeitando 1FN (`paciente_alergia`) e 3FN (`catalogo_exame`).
-- [ ] **Catálogo Completo:** Todas as 10 funções (`FN-01`..`FN-10`) implementadas, com SOFA clínico determinístico, atomicidade em `FN-04`/`FN-06`/`FN-07` e paridade entre SQLite e PostgreSQL.
+- [ ] **Catálogo Completo:** Todas as 10 funções (`FN-01`..`FN-10`) implementadas, com SOFA clínico determinístico, atomicidade em `FN-04`/`FN-06`/`FN-07` e execução nativa via `PostgresBancoService` + PL/pgSQL.
 - [ ] **IA Auditável:** Junta Multiagente integrada à Groq Free com fallback determinístico offline, cálculo de discordância (`> 60%` = alerta de viés), garantia estrutural de `R6`/`R7` e validação humana.
 - [ ] **API e Frontend:** FastAPI com `/docs` e interface clínica React/TS responsiva, acessível (WCAG) e livre de outputs crus em JSON.
 - [ ] **Qualidade:** Suíte `pytest` (unitária + integração + API), `ruff`, `mypy`, `oxlint`, `vite build` e CI verdes.

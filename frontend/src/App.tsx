@@ -39,7 +39,7 @@ export function App() {
         setHealth(h);
         setUnidades(u);
         setErroMsg('');
-        setStatusMsg(`API conectada (${h.db_backend}). ${u.length} unidades carregadas do SQLite.`);
+        setStatusMsg(`API conectada (${h.db_backend}). ${u.length} unidades carregadas do PostgreSQL.`);
       })
       .catch(() => {
         if (!ativo) return;
@@ -53,7 +53,7 @@ export function App() {
   async function handleSincronizarCnes() {
     setCarregando(true);
     setErroMsg('');
-    setStatusMsg('Consultando API Web OpenDataSUS/CNES e gravando no SQLite...');
+    setStatusMsg('Consultando API Web OpenDataSUS/CNES e gravando no PostgreSQL...');
     try {
       const res = await sincronizarCnes();
       const lista = await listarUnidades(10);
@@ -127,7 +127,7 @@ export function App() {
       <header className="topbar">
         <div>
           <h1>CDSS-JuntaMed — Painel MVP</h1>
-          <p className="subtitle">Consumo da Micro API (Clean Architecture + SQLite + CNES Web)</p>
+          <p className="subtitle">Consumo da Micro API (Clean Architecture + PostgreSQL + CNES Web)</p>
         </div>
         <div className="health-pill" aria-live="polite">
           {health ? `API: ${health.status.toUpperCase()} (${health.db_backend})` : 'API: offline'}
@@ -149,7 +149,7 @@ export function App() {
         <section aria-labelledby="cnes-titulo" className="card">
           <div className="section-head">
             <div>
-              <h2 id="cnes-titulo">1. Dados Web (OpenDataSUS / CNES) no SQLite</h2>
+              <h2 id="cnes-titulo">1. Dados Web (OpenDataSUS / CNES) no PostgreSQL</h2>
               <p className="hint">
                 Consome diretamente a API pública do CNES sem download manual e persiste em <code>unidade_saude</code>.
               </p>
@@ -161,7 +161,7 @@ export function App() {
 
           <div tabIndex={0} role="region" aria-labelledby="unidades-caption" className="table-wrapper">
             <table>
-              <caption id="unidades-caption">Unidades de saúde armazenadas no banco SQLite</caption>
+              <caption id="unidades-caption">Unidades de saúde armazenadas no banco PostgreSQL</caption>
               <thead>
                 <tr>
                   <th scope="col">CO_CNES</th>
@@ -213,7 +213,7 @@ export function App() {
             {exames !== null && (
               <p className="result-box">
                 {exames.length === 0
-                  ? 'Nenhum exame crítico cadastrado para este atendimento no SQLite atual.'
+                  ? 'Nenhum exame crítico cadastrado para este atendimento no PostgreSQL atual.'
                   : JSON.stringify(exames, null, 2)}
               </p>
             )}

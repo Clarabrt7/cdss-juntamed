@@ -35,5 +35,6 @@ export interface PrescricaoResponse {
   status_prescricao?: string;
   alerta_renal?: boolean;
   creatinina?: number | null;
+  mensagem_orientativa?: string | null;
   erro?: string;
 }

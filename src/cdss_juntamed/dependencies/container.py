@@ -1,4 +1,4 @@
-"""Injeção de dependências e fábrica de banco (SQLite atual; migravel via DB_BACKEND)."""
+"""Injeção de dependências e fábrica de banco PostgreSQL."""
 
 import os
 from pathlib import Path
@@ -25,7 +25,7 @@ from cdss_juntamed.application import (
 )
 from cdss_juntamed.controller import CdssController
 from cdss_juntamed.domain import BancoPort
-from cdss_juntamed.services import CnesWebService, ModeloIAServiceStub, SqliteBancoService
+from cdss_juntamed.services import CnesWebService, ModeloIAServiceStub, PostgresBancoService
 
 
 def _carregar_env(raiz: Path) -> None:
@@ -41,17 +41,24 @@ def _carregar_env(raiz: Path) -> None:
 
 
 def criar_banco(raiz: Path) -> tuple[str, BancoPort]:
-    db_backend = os.getenv("DB_BACKEND", "sqlite").strip().lower()
-    if db_backend == "sqlite":
-        db_rel = os.getenv("SQLITE_DB_PATH", "data/cdss_juntamed.db")
-        db_path = Path(db_rel) if Path(db_rel).is_absolute() else raiz / db_rel
-        banco = SqliteBancoService(db_path=db_path, sql_dir=raiz / "sql" / "sqlite")
-        banco.inicializar()
-        return db_backend, banco
+    db_backend = os.getenv("DB_BACKEND", "postgres").strip().lower()
+    if db_backend not in ("postgres", "postgresql"):
+        raise ValueError(
+            f"Backend '{db_backend}' não suportado. O sistema opera exclusivamente via PostgreSQL."
+        )
 
-    raise NotImplementedError(
-        f"DB_BACKEND='{db_backend}' pronto para plugar aqui em dependencies/container.py."
+    dsn = os.getenv("DATABASE_URL", "").strip() or None
+    banco = PostgresBancoService(
+        dsn=dsn,
+        host=os.getenv("DB_HOST", "localhost"),
+        port=int(os.getenv("DB_PORT", "5432")),
+        dbname=os.getenv("DB_NAME", "cdss_juntamed"),
+        user=os.getenv("DB_USER", "postgres"),
+        password=os.getenv("DB_PASSWORD", "postgres"),
+        sql_dir=raiz / "sql",
     )
+    banco.inicializar()
+    return "postgres", banco
 
 
 def build_controller(base_dir: Path | None = None) -> CdssController:

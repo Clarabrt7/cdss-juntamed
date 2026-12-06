@@ -3,8 +3,8 @@ export function ArchitectureDiagram() {
     <section aria-labelledby="arquitetura-titulo" className="card">
       <h2 id="arquitetura-titulo">Desenho do que está feito (Clean Architecture + MVP)</h2>
       <p className="hint">
-        Fluxo atual conectado do frontend Vite/React até a API CNES Web e o banco SQLite (3FN),
-        deixando DTOs, tratamento determinístico completo e modelo de IA (Groq) prontos para os próximos passos.
+        Fluxo atual conectado do frontend Vite/React até a API CNES Web e o banco PostgreSQL (3FN),
+        deixando DTOs, ETL completo e modelo de IA (Groq) prontos para os próximos passos.
       </p>
 
       <figure className="diagram-box">
@@ -15,7 +15,7 @@ export function ArchitectureDiagram() {
           className="diagram-svg"
         >
           <title>
-            Frontend React Vite consome Micro API HTTP no Controller, que chama Application, Domain Ports e Services (SQLite, CNES Web e Stub IA)
+            Frontend React Vite consome API FastAPI no Controller, que chama Application, Domain Ports e Services (PostgreSQL, CNES Web e Stub IA)
           </title>
 
           {/* Frontend */}
@@ -29,7 +29,7 @@ export function ArchitectureDiagram() {
           {/* Controller + Dependencies */}
           <rect x="195" y="60" width="150" height="120" rx="10" className="node node-done" />
           <text x="270" y="92" textAnchor="middle" className="node-title">Controller</text>
-          <text x="270" y="112" textAnchor="middle" className="node-sub">Micro API HTTP</text>
+          <text x="270" y="112" textAnchor="middle" className="node-sub">FastAPI HTTP</text>
           <text x="270" y="132" textAnchor="middle" className="node-sub">+ Dependencies</text>
           <text x="270" y="156" textAnchor="middle" className="node-badge">Base pronta</text>
 
@@ -55,10 +55,10 @@ export function ArchitectureDiagram() {
           <line x1="668" y1="120" x2="704" y2="120" className="arrow" />
           <line x1="668" y1="145" x2="704" y2="195" className="arrow" />
 
-          {/* SQLite */}
+          {/* PostgreSQL */}
           <rect x="704" y="16" width="140" height="58" rx="8" className="node node-done" />
-          <text x="774" y="40" textAnchor="middle" className="node-title">SQLite (3FN)</text>
-          <text x="774" y="58" textAnchor="middle" className="node-sub">Migrável p/ Postgres</text>
+          <text x="774" y="40" textAnchor="middle" className="node-title">PostgreSQL (3FN)</text>
+          <text x="774" y="58" textAnchor="middle" className="node-sub">Docker / PL/pgSQL</text>
 
           {/* CNES Web */}
           <rect x="704" y="91" width="140" height="58" rx="8" className="node node-done" />

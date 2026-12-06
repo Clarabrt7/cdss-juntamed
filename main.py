@@ -16,7 +16,7 @@ def main() -> None:
     print("[Health]", controller.health())
 
     sync = controller.sincronizar_cnes_web()
-    print("[CNES Web -> SQLite]", sync)
+    print("[CNES Web -> PostgreSQL]", sync)
 
     unidades = controller.listar_unidades(limite=3)
     print("[Amostra Unidades]", unidades)

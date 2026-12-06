@@ -9,4 +9,3 @@ data
 docs
 frontend/node_modules
 frontend/dist
-sql/sqlite
