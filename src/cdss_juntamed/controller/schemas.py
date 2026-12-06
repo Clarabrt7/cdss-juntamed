@@ -44,3 +44,20 @@ class Atendimento(BaseModel):
     motivo_admissao:str = Field('ADMISSAO HOSPITALAR', max_length=500)
     escore_sofa:int = Field(0)
 
+class CatalogoExame(BaseModel):
+    itemid: int = Field()
+    item_nome: str = Field(..., max_length=150)
+    valueuom_padrao: str = Field("Unid não informada", max_length=30)
+
+class ExameClinico(BaseModel):
+    hadm_id: int = Field()
+    seq_exame: int = Field()
+    itemid: int = Field()
+    valuenum: int = Field(..., max_length=10)
+    valueuom: str = Field("Unid nao informado", max_length=30)
+    charttime: datetime = Field(datetime.now())
+    flag_anormal: bool = Field(False)
+
+
+class SessaoJunta(BaseModel):
+    
