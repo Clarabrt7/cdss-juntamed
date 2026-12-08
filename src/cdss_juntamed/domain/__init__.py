@@ -28,7 +28,7 @@ from .exceptions import (
     NotFoundError,
     ValidationError,
 )
-from .ports import BancoPort, FonteWebPort, ModeloIAPort
+from .ports import AnvisaFontePort, BancoPort, FonteWebPort, MimicFontePort, ModeloIAPort
 from .value_objects import (
     CategoriaRiscoRenal,
     CoCnes,
@@ -51,6 +51,8 @@ __all__ = [
     "ConflictError",
     "BancoPort",
     "FonteWebPort",
+    "AnvisaFontePort",
+    "MimicFontePort",
     "ModeloIAPort",
     "CategoriaRiscoRenal",
     "SituacaoRegistro",

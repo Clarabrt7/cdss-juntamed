@@ -11,10 +11,10 @@ Documento consolidado com o acompanhamento de implementação do repositório **
 | **SQL / DDL (`sql/`)** | DDL 3FN (`unidade_saude`, `medico`, `lota`, `paciente`, `paciente_alergia`, `atendimento`, `catalogo_exame`, `exame_clinico`, `sessao_junta`, `agente_ia`, `parecer_agente`, `diretriz_clinica`, `fundamenta`, `medicamento`, `prescreve`), staging `stg_*`, `etl_audit_log`, índices, funções PL/pgSQL (`FN-01`..`FN-10` com SOFA clínico determinístico em `FN-10` e `CLOCK_TIMESTAMP()` em `FN-07`), trigger `DEFERRABLE` `R7` e Docker (`Dockerfile.postgres` + `docker-compose.yml`). | Tabelas clínicas (`atendimento`, `exame_clinico`, `medicamento`, `medico`, `lota`, `paciente`) aguardam carga das fontes públicas via ETL/staging. |
 | **Domain (`src/cdss_juntamed/domain/`)** | Entidades (`entities.py`), Value Objects e Enums (`value_objects.py`), exceções com código `R1–R8` (`exceptions.py`), motores determinísticos (`clinical_scores.py` com SOFA 0–24, flags e discordância `> 60%`) e contratos fechados (`ports.py`). | Camada concluída. |
 | **Application (`src/cdss_juntamed/application/`)** | DTOs tipados (`dtos.py`) e todos os casos de uso (`use_cases.py`), incluindo `FN-03` com `tempo_permanencia_horas`, `FN-07` atômico via `FOR SHARE`, e `FN-06` com validação `R5–R7`, índice de discordância e persistência ACID. | Camada concluída (aguarda apenas integração do ETL externo e do modelo IA no `container.py`). |
-| **Services / ETL (`src/cdss_juntamed/services/`)** | `PostgresBancoService` completo (20+ métodos, incluindo `prescrever_com_alerta_atomico`, `registrar_sessao_junta` e métodos `ingerir_lote_*_staging` + `registrar_auditoria_etl`), `CnesWebService` (estabelecimentos) e `ModeloIAServiceStub` (com contrato completo). | Faltam (frente da outra pessoa): corpo clínico CNES (`medico`/`lota`), `anvisa_etl_service.py`, `mimic_etl_service.py`, `scripts/carregar_dados.py` e `GroqModeloIAService` + fallback determinístico. |
-| **Controller / API (`src/cdss_juntamed/controller/`)** | `CdssController`, schemas Pydantic v2 (`schemas.py`) e aplicação **FastAPI** (`http_api.py` + `uvicorn`, Swagger `/docs` e handlers globais preservando `status_code` e `regra`). | Falta apenas conectar o endpoint `POST /api/etl/carregar` após criação dos serviços de ETL. |
-| **Frontend (`frontend/src/`)** | `App.tsx`, `ArchitectureDiagram.tsx`, `apiClient.ts` e `types/api.ts` com formulário básico de teste apontando para PostgreSQL. | Frente da outra pessoa: interface clínica completa sem `JSON.stringify` bruto (seletor de atendimento, SOFA, exames, prescrições, Junta Multiagente e auditoria ETL). |
-| **Entrega 3 (`docs/entrega_3.pdf`)** | `docs/Entrega 1 e 2 ja feitas - Banco de Dados.pdf` (Etapas 1–3). | Faltam: correções e histórico no PDF das Etapas 1–3, Diagrama Chen legível no PDF, Etapa 4 (Itens 11–13), `LEIAME.md`, `.zip` limpo com script de carga e slides PDF (10 min). |
+| **Services / ETL (`src/cdss_juntamed/services/`)** | `PostgresBancoService` completo, `CnesWebService` (estabelecimentos + corpo clínico `medico`/`lota` com staging), `AnvisaEtlService`, `MimicEtlService`, `GroqModeloIAService` + fallback determinístico e `scripts/carregar_dados.py`. | Camada concluída. |
+| **Controller / API (`src/cdss_juntamed/controller/`)** | `CdssController`, schemas Pydantic v2 (`schemas.py`) e aplicação **FastAPI** (`http_api.py` + `uvicorn`, Swagger `/docs`, `POST /api/etl/carregar` e handlers globais preservando `status_code` e `regra`). | Camada concluída. |
+| **Frontend (`frontend/src/`)** | Painel clínico React/TS completo com abas (`ClinicianContextBar`, `PatientAdmissionPanel`, `SofaSeverityCard`, `CriticalLabsPanel`, `PrescriptionPanel`, `MedicalBoardPanel`, `DataGovernancePanel`, `ArchitectureDiagram`), WCAG AA e zero `JSON.stringify` bruto. | Camada concluída. |
+| **Entrega 3 (`docs/entrega_3.pdf`)** | `docs/Entrega 1 e 2 ja feitas - Banco de Dados.pdf` (Etapas 1–3), `LEIAME.md` e `scripts/gerar_zip_entrega.py`. | Faltam os entregáveis documentais manuais: revisão/histórico das Etapas 1–3 + Etapa 4 (Itens 11–13) no Relatório PDF, teste final do `.zip` em máquina limpa e Slides PDF (10 min). |
 
 ---
 
@@ -56,58 +56,58 @@ flowchart LR
 
 ### ÉPICO 2 — Ingestão de Dados Públicos, Staging (`stg_*`) e Auditoria ETL
 
-#### `ISS-03` — Evoluir `CnesWebService` para passar por `stg_*`, `etl_audit_log` e carregar corpo clínico (`medico` + `lota`)
+#### `ISS-03` — Evoluir `CnesWebService` para passar por `stg_*`, `etl_audit_log` e carregar corpo clínico (`medico` + `lota`) — **[CONCLUÍDO]**
 - **Prioridade:** `P0 - Crítico` | **Labels:** `etl`, `cnes`, `staging`
 - **Dependências:** `ISS-01`
-- **Contexto:** `CnesWebService` busca apenas `estabelecimentos` (limite 10) e `SincronizarCnesUseCase` descarta rejeitados em memória sem gravar em `stg_unidade_saude` nem em `etl_audit_log`. Além disso, `medico` e `lota` estão vazios no banco, impossibilitando testar `FN-01` e `FN-02` (`R1`).
+- **Contexto:** `CnesWebService` agora busca estabelecimentos com retry/fallback, monta corpo clínico (`medico` + `lota`) e `SincronizarCnesUseCase` passa tudo por `ingerir_lote_cnes_staging` + `etl_audit_log`.
 - **Tasks:**
-  - [ ] Atualizar o fluxo de sincronização CNES para primeiro gravar os dados brutos em `stg_unidade_saude`, `stg_medico` e `stg_lota`.
-  - [ ] Validar campos obrigatórios (`co_cnes`, `no_fantasia` com fallback para `nome_razao_social`, `crm`, `nome_medico`) e persistir registros rejeitados em `etl_audit_log` com `fonte = 'CNES'` e motivo explícito.
-  - [ ] Consumir endpoint de profissionais/corpo clínico do OpenDataSUS/CNES por estabelecimento (com tratamento de paginação, timeout, retry e fallback estruturado caso o endpoint público de profissionais esteja indisponível/vazio para o CNES retornado, mantendo vínculo real `R1` em `lota`).
-  - [ ] Executar promoção da staging para `unidade_saude`, `medico` e `lota` via `INSERT ... ON CONFLICT DO UPDATE` em transação única.
+  - [x] Atualizar o fluxo de sincronização CNES para primeiro gravar os dados brutos em `stg_unidade_saude`, `stg_medico` e `stg_lota`.
+  - [x] Validar campos obrigatórios (`co_cnes`, `no_fantasia` com fallback para `nome_razao_social`, `crm`, `nome_medico`) e persistir registros rejeitados em `etl_audit_log` com `fonte = 'CNES'` e motivo explícito.
+  - [x] Consumir endpoint de profissionais/corpo clínico do OpenDataSUS/CNES por estabelecimento (com tratamento de paginação, timeout, retry e fallback estruturado caso o endpoint público de profissionais esteja indisponível/vazio para o CNES retornado, mantendo vínculo real `R1` em `lota`).
+  - [x] Executar promoção da staging para `unidade_saude`, `medico` e `lota` via `INSERT ... ON CONFLICT DO UPDATE` em transação única.
 - **Critérios de Aceite:**
   - Após rodar a sincronização, `stg_unidade_saude`, `unidade_saude`, `medico` e `lota` possuem dados consistentes e eventuais rejeições aparecem em `etl_audit_log`.
 
-#### `ISS-04` — Implementar ETL da ANVISA (Medicamentos) com sniffer de CSV, encoding e Staging
+#### `ISS-04` — Implementar ETL da ANVISA (Medicamentos) com sniffer de CSV, encoding e Staging — **[CONCLUÍDO]**
 - **Prioridade:** `P0 - Crítico` | **Labels:** `etl`, `anvisa`, `staging`
 - **Dependências:** `ISS-01`
-- **Contexto:** A tabela `medicamento` está vazia (`0` linhas). O `.env.example` já prevê `ANVISA_CSV_PATH=data/raw/anvisa_medicamentos.csv`, mas nenhum código lê ou importa esse catálogo.
+- **Contexto:** Implementado em `src/cdss_juntamed/services/anvisa_etl_service.py` atrás de `AnvisaFontePort`.
 - **Tasks:**
-  - [ ] Criar `src/cdss_juntamed/services/anvisa_etl_service.py` (atrás de uma porta em `domain/ports.py`).
-  - [ ] Implementar detecção automática de delimitador (`;` ou `,`) e encoding (`utf-8-sig`, `utf-8`, `latin-1`/`iso-8859-1`).
-  - [ ] Normalizar campos: `num_registro` (13 caracteres, rejeitando nulos/malformados), `nome_produto`, `situacao_registro` (`VÁLIDO`/`ATIVO` $\rightarrow$ `VALIDO`; demais $\rightarrow$ `INATIVO`/`CANCELADO`), e derivação determinística de `categoria_risco_renal` (`BAIXO`, `MODERADO`, `ALTO`) por princípio ativo/classe terapêutica (ex.: vancomicina, gentamicina, amicacina, anfotericina B, AINEs, meropenem).
-  - [ ] Inserir lote bruto em `stg_medicamento`, gravar linhas inválidas em `etl_audit_log` e promover registros válidos para `medicamento` com upsert idempotente em transação única.
-  - [ ] Incluir opção de download/amostra oficial reproduzível da fonte aberta ANVISA (ou dataset mínimo de fármacos hospitalares reais como Meropenem e Vancomicina para testes rápidos sem internet).
+  - [x] Criar `src/cdss_juntamed/services/anvisa_etl_service.py` (atrás de uma porta em `domain/ports.py`).
+  - [x] Implementar detecção automática de delimitador (`;` ou `,`) e encoding (`utf-8-sig`, `utf-8`, `latin-1`/`iso-8859-1`).
+  - [x] Normalizar campos: `num_registro` (13 caracteres, rejeitando nulos/malformados), `nome_produto`, `situacao_registro` (`VÁLIDO`/`ATIVO` $\rightarrow$ `VALIDO`; demais $\rightarrow$ `INATIVO`/`CANCELADO`), e derivação determinística de `categoria_risco_renal` (`BAIXO`, `MODERADO`, `ALTO`) por princípio ativo/classe terapêutica (ex.: vancomicina, gentamicina, amicacina, anfotericina B, AINEs, meropenem).
+  - [x] Inserir lote bruto em `stg_medicamento`, gravar linhas inválidas em `etl_audit_log` e promover registros válidos para `medicamento` com upsert idempotente em transação única.
+  - [x] Incluir opção de download/amostra oficial reproduzível da fonte aberta ANVISA (ou dataset mínimo de fármacos hospitalares reais como Meropenem e Vancomicina para testes rápidos sem internet).
 - **Critérios de Aceite:**
   - Carga de medicamentos popula `medicamento` com fármacos válidos e inativos para validar bloqueio `R8` e alertas renais na Spec 3.
   - Linhas sem `num_registro` ou inválidas são registradas em `etl_audit_log` sem abortar o lote.
 
-#### `ISS-05` — Implementar ETL do MIMIC-IV Clinical Demo (`patients`, `admissions`, `labevents`, `d_labitems`) com 1FN, 3FN e deduplicação
+#### `ISS-05` — Implementar ETL do MIMIC-IV Clinical Demo (`patients`, `admissions`, `labevents`, `d_labitems`) com 1FN, 3FN e deduplicação — **[CONCLUÍDO]**
 - **Prioridade:** `P0 - Crítico` | **Labels:** `etl`, `mimic-iv`, `1fn-3fn`
 - **Dependências:** `ISS-01`, `ISS-03`
-- **Contexto:** `paciente`, `paciente_alergia`, `atendimento` e `exame_clinico` estão vazios (`0` linhas). Sem eles, Spec 1 (`listar_exames_criticos`), Spec 2 (`convocar_junta`) e Spec 3 (`prescrever`) não têm dados clínicos reais.
+- **Contexto:** Implementado em `src/cdss_juntamed/services/mimic_etl_service.py` atrás de `MimicFontePort`.
 - **Tasks:**
-  - [ ] Criar `src/cdss_juntamed/services/mimic_etl_service.py` lendo `MIMIC_DIR_PATH` (`patients.csv`, `admissions.csv`, `labevents.csv`, `d_labitems.csv`, suportando `.csv` e `.csv.gz`).
-  - [ ] Gravar dados brutos em `stg_paciente`, `stg_atendimento` e `stg_exame_clinico`.
-  - [ ] Aplicar transformações determinísticas previstas na Entrega 2:
-    - [ ] **1FN:** explodir lista textual de `alergias_brutas` para linhas atômicas em `paciente_alergia`.
-    - [ ] **3FN:** manter catálogo `itemid <-> item_name` normalizado em `catalogo_exame`.
-    - [ ] **Sanitização:** coerção decimal vírgula $\rightarrow$ ponto (`"1,8"` $\rightarrow$ `1.8`), fallback `'UNID_NAO_INFORMADA'` para unidade ausente, cálculo determinístico de `flag_anormal` com base em faixas clínicas de referência (ex.: creatinina `> 1.5 mg/dL`, lactato `> 2.0 mmol/L`, plaquetas `< 150 K/uL`, bilirrubina `> 1.2 mg/dL`, leucócitos fora de `4..11 K/uL`).
-    - [ ] **Deduplicação:** eliminar exames duplicados por `(hadm_id, itemid, charttime)` via janela `ROW_NUMBER() OVER (PARTITION BY ...)` (ou agrupamento equivalente no Python/SQL) e gerar `seq_exame` sequencial por `hadm_id`.
-  - [ ] Registrar inconsistências (ex.: `valuenum` não numérico, `hadm_id` ausente, `idade` fora da faixa) em `etl_audit_log`.
-  - [ ] Criar utilitário de obtenção automática da fonte pública PhysioNet MIMIC-IV Demo (sem versionar a base completa no Git nem no `.zip`).
+  - [x] Criar `src/cdss_juntamed/services/mimic_etl_service.py` lendo `MIMIC_DIR_PATH` (`patients.csv`, `admissions.csv`, `labevents.csv`, `d_labitems.csv`, suportando `.csv` e `.csv.gz`).
+  - [x] Gravar dados brutos em `stg_paciente`, `stg_atendimento` e `stg_exame_clinico`.
+  - [x] Aplicar transformações determinísticas previstas na Entrega 2:
+    - [x] **1FN:** explodir lista textual de `alergias_brutas` para linhas atômicas em `paciente_alergia`.
+    - [x] **3FN:** manter catálogo `itemid <-> item_name` normalizado em `catalogo_exame`.
+    - [x] **Sanitização:** coerção decimal vírgula $\rightarrow$ ponto (`"1,8"` $\rightarrow$ `1.8`), fallback `'UNID_NAO_INFORMADA'` para unidade ausente, cálculo determinístico de `flag_anormal` com base em faixas clínicas de referência (ex.: creatinina `> 1.5 mg/dL`, lactato `> 2.0 mmol/L`, plaquetas `< 150 K/uL`, bilirrubina `> 1.2 mg/dL`, leucócitos fora de `4..11 K/uL`).
+    - [x] **Deduplicação:** eliminar exames duplicados por `(hadm_id, itemid, charttime)` via janela `ROW_NUMBER() OVER (PARTITION BY ...)` (ou agrupamento equivalente no Python/SQL) e gerar `seq_exame` sequencial por `hadm_id`.
+  - [x] Registrar inconsistências (ex.: `valuenum` não numérico, `hadm_id` ausente, `idade` fora da faixa) em `etl_audit_log`.
+  - [x] Criar utilitário de obtenção automática da fonte pública PhysioNet MIMIC-IV Demo (sem versionar a base completa no Git nem no `.zip`).
 - **Critérios de Aceite:**
   - Execução do ETL popula pacientes, alergias em 1FN, atendimentos vinculados a `medico`/`unidade_saude` válidos (`R1–R3`) e exames laboratoriais em 3FN (`R4`).
   - Reexecutar o ETL não duplica exames nem pacientes (idempotência).
 
-#### `ISS-06` — Criar script único e idempotente de carga de dados (`scripts/carregar_dados.py`)
+#### `ISS-06` — Criar script único e idempotente de carga de dados (`scripts/carregar_dados.py`) — **[CONCLUÍDO]**
 - **Prioridade:** `P1 - Alto` | **Labels:** `etl`, `cli`, `entrega-3`
 - **Dependências:** `ISS-03`, `ISS-04`, `ISS-05`, `ISS-09`
-- **Contexto:** A Entrega 3 exige explicitamente um "script de carga" que obtém os dados das fontes públicas e prepara o banco em máquina limpa.
+- **Contexto:** Implementado em `scripts/carregar_dados.py` sobre `CarregarDadosEtlUseCase`.
 - **Tasks:**
-  - [ ] Criar `scripts/carregar_dados.py` (executável via `uv run python scripts/carregar_dados.py`) com flags úteis (`--modo web|local|demo`, `--baixar-fontes`, `--limite-cnes`, `--limite-mimic`).
-  - [ ] Garantir ordem transacional correta: Inicializar schema + seeds (`diretriz_clinica`, `agente_ia`, `catalogo_exame`) $\rightarrow$ ETL CNES (`unidade_saude`, `medico`, `lota`) $\rightarrow$ ETL ANVISA (`medicamento`) $\rightarrow$ ETL MIMIC-IV (`paciente`, `paciente_alergia`, `atendimento`, `exame_clinico`) $\rightarrow$ Recálculo do escore SOFA (`FN-10`) para os atendimentos carregados.
-  - [ ] Imprimir relatório resumido no terminal com totais inseridos/atualizados e quantidade de rejeições gravadas em `etl_audit_log`.
+  - [x] Criar `scripts/carregar_dados.py` (executável via `uv run python scripts/carregar_dados.py`) com flags úteis (`--modo web|local|demo`, `--baixar-fontes`, `--limite-cnes`, `--limite-mimic`).
+  - [x] Garantir ordem transacional correta: Inicializar schema + seeds (`diretriz_clinica`, `agente_ia`, `catalogo_exame`) $\rightarrow$ ETL CNES (`unidade_saude`, `medico`, `lota`) $\rightarrow$ ETL ANVISA (`medicamento`) $\rightarrow$ ETL MIMIC-IV (`paciente`, `paciente_alergia`, `atendimento`, `exame_clinico`) $\rightarrow$ Recálculo do escore SOFA (`FN-10`) para os atendimentos carregados.
+  - [x] Imprimir relatório resumido no terminal com totais inseridos/atualizados e quantidade de rejeições gravadas em `etl_audit_log`.
 - **Critérios de Aceite:**
   - Em um banco vazio recém-criado, um único comando popula todas as tabelas necessárias para demonstrar `FN-01` a `FN-10` no frontend e nos testes.
 
@@ -134,16 +134,16 @@ flowchart LR
 
 ### ÉPICO 4 — Junta Médica Multiagente (IA com Groq Free + Governança R6/R7)
 
-#### `ISS-10` — Substituir `ModeloIAServiceStub` por `GroqModeloIAService` + Fallback Determinístico
+#### `ISS-10` — Substituir `ModeloIAServiceStub` por `GroqModeloIAService` + Fallback Determinístico — **[CONCLUÍDO]**
 - **Prioridade:** `P0 - Crítico` | **Labels:** `ai`, `groq`, `backend`
 - **Dependências:** `ISS-01`
-- **Contexto:** `src/cdss_juntamed/services/modelo_ia_service.py` atualmente contém apenas `ModeloIAServiceStub` que levanta `NotImplementedError`. O `.env.example` já define `GROQ_API_KEY` e `GROQ_MODEL=llama-3.1-8b-instant` (mencionando fallback determinístico se vazio).
+- **Contexto:** Implementado em `src/cdss_juntamed/services/modelo_ia_service.py` e conectado via `dependencies/container.py`.
 - **Tasks:**
-  - [ ] Implementar `GroqModeloIAService` em `src/cdss_juntamed/services/modelo_ia_service.py` consumindo a API Chat Completions da Groq (`https://api.groq.com/openai/v1/chat/completions`) via `requests` com `response_format={"type": "json_object"}` e `max_tokens` enxuto.
-  - [ ] Enviar no prompt apenas o contexto clínico compacto: `hipotese_assistente`, resumo dos exames críticos recentes, alergias do paciente e a lista fechada de `diretriz_clinica` (`id_diretriz` + `titulo_protocolo`) e `agente_ia` cadastrados no banco.
-  - [ ] Orquestrar os papéis da Junta Multiagente (mínimo 3 agentes ativos: **Sentinela SOFA**, **Red-Team Clínico / Advogado do Diabo** para combater viés de ancoragem, e **Farmacovigilância Renal / Auditor CONITEC**).
-  - [ ] Implementar **Fallback Determinístico Clínico** (acionado automaticamente se `GROQ_API_KEY` estiver vazio ou se a API Groq falhar por rede/rate-limit, sinalizando `"modo_ia": "fallback_deterministico"` vs `"groq_llm"`), usando regras reais sobre creatinina, lactato, plaquetas, bilirrubina e diretrizes CONITEC cadastradas.
-  - [ ] Configurar injeção em `dependencies/container.py` via variáveis de ambiente.
+  - [x] Implementar `GroqModeloIAService` em `src/cdss_juntamed/services/modelo_ia_service.py` consumindo a API Chat Completions da Groq (`https://api.groq.com/openai/v1/chat/completions`) via `requests` com `response_format={"type": "json_object"}` e `max_tokens` enxuto.
+  - [x] Enviar no prompt apenas o contexto clínico compacto: `hipotese_assistente`, resumo dos exames críticos recentes, alergias do paciente e a lista fechada de `diretriz_clinica` (`id_diretriz` + `titulo_protocolo`) e `agente_ia` cadastrados no banco.
+  - [x] Orquestrar os papéis da Junta Multiagente (mínimo 3 agentes ativos: **Sentinela SOFA**, **Red-Team Clínico / Advogado do Diabo** para combater viés de ancoragem, e **Farmacovigilância Renal / Auditor CONITEC**).
+  - [x] Implementar **Fallback Determinístico Clínico** (acionado automaticamente se `GROQ_API_KEY` estiver vazio ou se a API Groq falhar por rede/rate-limit, sinalizando `"modo_ia": "fallback_deterministico"` vs `"groq_llm"`), usando regras reais sobre creatinina, lactato, plaquetas, bilirrubina e diretrizes CONITEC cadastradas.
+  - [x] Configurar injeção em `dependencies/container.py` via variáveis de ambiente.
 - **Critérios de Aceite:**
   - Com `GROQ_API_KEY` válida, a junta gera pareceres estruturados via LLM (`llama-3.1-8b-instant`) citando exclusivamente `id_diretriz` existentes.
   - Sem internet ou sem `GROQ_API_KEY`, o sistema funciona sem erros usando o fallback determinístico, permitindo demonstrações seguras.
@@ -166,10 +166,10 @@ flowchart LR
 - **Tasks:**
   - [x] Adicionar `fastapi>=0.115.0` e `uvicorn[standard]>=0.32.0` às dependências principais em `pyproject.toml` e atualizar `uv.lock`.
   - [x] Criar aplicação FastAPI em `src/cdss_juntamed/controller/http_api.py` (mantendo `run_api.py` funcionando na porta `8000` com `uvicorn`).
-  - [ ] Mapear todas as rotas REST com schemas Pydantic de request/response:
+  - [x] Mapear todas as rotas REST com schemas Pydantic de request/response:
     - [x] `GET /health`
     - [x] `POST /api/cnes/sincronizar`
-    - [ ] `POST /api/etl/carregar` (carga completa CNES + ANVISA + MIMIC-IV do Épico 2)
+    - [x] `POST /api/etl/carregar` (carga completa CNES + ANVISA + MIMIC-IV do Épico 2)
     - [x] `GET /api/etl/auditoria` (consulta `etl_audit_log`)
     - [x] `GET /api/unidades`, `GET /api/corpo-clinico` (`FN-01`)
     - [x] `GET /api/pacientes/{subject_id}/historico` (`FN-03`)
@@ -199,46 +199,46 @@ flowchart LR
 
 ### ÉPICO 6 — Frontend Clínico Primoroso (`React + TypeScript + Vite`)
 
-#### `ISS-14` — Refatorar painel principal para fluxo clínico completo (Corpo Clínico, Paciente/Atendimento, SOFA, Exames e Prescrições)
+#### `ISS-14` — Refatorar painel principal para fluxo clínico completo (Corpo Clínico, Paciente/Atendimento, SOFA, Exames e Prescrições) — **[CONCLUÍDO]**
 - **Prioridade:** `P1 - Alto` | **Labels:** `frontend`, `ux`, `react`
 - **Dependências:** `ISS-12`
-- **Contexto:** `frontend/src/App.tsx` hoje exibe `JSON.stringify` dentro de `<pre>`/`<p>`, usa `hadm_id` e `num_registro` hardcoded, e não permite navegar pelos atendimentos nem visualizar prescrições ou alergias.
+- **Contexto:** `frontend/src/App.tsx` refatorado em componentes clínicos dedicados sem outputs brutos em JSON.
 - **Tasks:**
-  - [ ] Quebrar `App.tsx` em componentes dedicados em `frontend/src/components/`:
-    - [ ] `ClinicianContextBar.tsx`: seleção/autenticação do médico por CRM e unidade CNES (`FN-01`).
-    - [ ] `PatientAdmissionPanel.tsx`: seletor de atendimento ativo (`hadm_id`), modal/form para abrir novo atendimento (`FN-02`), ficha do paciente com idade, gênero, badges vermelhos de alergias (`paciente_alergia` / `FN-03`) e histórico de internações.
-    - [ ] `SofaSeverityCard.tsx`: indicador visual do **Escore SOFA (0–24)**, categoria de risco e botão para recalcular (`FN-10`).
-    - [ ] `CriticalLabsPanel.tsx`: tabela clínica formatada de exames (`FN-05`) com toggle `Somente anormais`, destaque visual para valores críticos (`flag_anormal`), e formulário para registrar novo resultado laboratorial (`FN-04`).
-    - [ ] `PrescriptionPanel.tsx`: busca/select de medicamentos ANVISA (mostrando `situacao_registro` e `categoria_risco_renal`), formulário de posologia, banner de **Alerta Renal** (`creatinina > 1.5 mg/dL`) com orientação clínica (`FN-07`) e tabela de prescrições já emitidas no atendimento.
-  - [ ] Atualizar `frontend/src/types/api.ts` e `frontend/src/services/apiClient.ts` para cobrir todos os novos endpoints tipados.
+  - [x] Quebrar `App.tsx` em componentes dedicados em `frontend/src/components/`:
+    - [x] `ClinicianContextBar.tsx`: seleção/autenticação do médico por CRM e unidade CNES (`FN-01`).
+    - [x] `PatientAdmissionPanel.tsx`: seletor de atendimento ativo (`hadm_id`), modal/form para abrir novo atendimento (`FN-02`), ficha do paciente com idade, gênero, badges vermelhos de alergias (`paciente_alergia` / `FN-03`) e histórico de internações.
+    - [x] `SofaSeverityCard.tsx`: indicador visual do **Escore SOFA (0–24)**, categoria de risco e botão para recalcular (`FN-10`).
+    - [x] `CriticalLabsPanel.tsx`: tabela clínica formatada de exames (`FN-05`) com toggle `Somente anormais`, destaque visual para valores críticos (`flag_anormal`), e formulário para registrar novo resultado laboratorial (`FN-04`).
+    - [x] `PrescriptionPanel.tsx`: busca/select de medicamentos ANVISA (mostrando `situacao_registro` e `categoria_risco_renal`), formulário de posologia, banner de **Alerta Renal** (`creatinina > 1.5 mg/dL`) com orientação clínica (`FN-07`) e tabela de prescrições já emitidas no atendimento.
+  - [x] Atualizar `frontend/src/types/api.ts` e `frontend/src/services/apiClient.ts` para cobrir todos os novos endpoints tipados.
 - **Critérios de Aceite:**
   - Zero `JSON.stringify` bruto exibido para o usuário final na tela clínica.
   - Fluxo completo: selecionar/abrir atendimento $\rightarrow$ consultar/inserir exame $\rightarrow$ recalcular SOFA $\rightarrow$ prescrever com alerta renal funcionando pela interface.
 
-#### `ISS-15` — Construir interface da Junta Médica Multiagente, Discordância e Diretrizes CONITEC (`FN-06`, `FN-08`, `FN-09`)
+#### `ISS-15` — Construir interface da Junta Médica Multiagente, Discordância e Diretrizes CONITEC (`FN-06`, `FN-08`, `FN-09`) — **[CONCLUÍDO]**
 - **Prioridade:** `P1 - Alto` | **Labels:** `frontend`, `ai-ui`, `spec-2`
 - **Dependências:** `ISS-11`, `ISS-12`, `ISS-14`
-- **Contexto:** Hoje a seção "4. Spec 2 — Junta Médica" é um único input + botão "Testar Stub da Junta" que reutiliza `hadmExames` e imprime a resposta HTTP crua.
+- **Contexto:** Implementado em `frontend/src/components/MedicalBoardPanel.tsx`.
 - **Tasks:**
-  - [ ] Criar `frontend/src/components/MedicalBoardPanel.tsx`:
-    - [ ] Formulário para informar a **hipótese diagnóstica inicial** do médico assistente e selecionar os agentes participantes (mínimo 2, padrão todos os 4).
-    - [ ] Exibição do **Medidor de Discordância (0–100%)** e alerta destacado de **Viés de Ancoragem** quando `indice_discordancia > 60%`.
-    - [ ] Cards individuais por agente (`Sentinela SOFA`, `Red-Team Clínico`, `Farmacovigilância Renal`, `Auditor CONITEC`) exibindo hipótese sugerida, risco detectado, texto do parecer e badge indicando modo (`Groq LLM` ou `Fallback Determinístico`).
-    - [ ] Links clicáveis das diretrizes CONITEC/SUS (`url_protocolo`) vinculadas a cada parecer via `FUNDAMENTA` (`R7`).
-    - [ ] Botão de **Validação Explícita do Médico** quando `status_sessao` exigir revisão humana.
-    - [ ] Histórico de sessões anteriores do atendimento (`FN-08`) e buscador de diretrizes clínicas (`FN-09`).
+  - [x] Criar `frontend/src/components/MedicalBoardPanel.tsx`:
+    - [x] Formulário para informar a **hipótese diagnóstica inicial** do médico assistente e selecionar os agentes participantes (mínimo 2, padrão todos os 4).
+    - [x] Exibição do **Medidor de Discordância (0–100%)** e alerta destacado de **Viés de Ancoragem** quando `indice_discordancia > 60%`.
+    - [x] Cards individuais por agente (`Sentinela SOFA`, `Red-Team Clínico`, `Farmacovigilância Renal`, `Auditor CONITEC`) exibindo hipótese sugerida, risco detectado, texto do parecer e badge indicando modo (`Groq LLM` ou `Fallback Determinístico`).
+    - [x] Links clicáveis das diretrizes CONITEC/SUS (`url_protocolo`) vinculadas a cada parecer via `FUNDAMENTA` (`R7`).
+    - [x] Botão de **Validação Explícita do Médico** quando `status_sessao` exigir revisão humana.
+    - [x] Histórico de sessões anteriores do atendimento (`FN-08`) e buscador de diretrizes clínicas (`FN-09`).
 - **Critérios de Aceite:**
   - Médico consegue convocar a Junta para o atendimento selecionado, inspecionar o contraponto do Red-Team, clicar nas diretrizes CONITEC e validar a sessão na UI.
 
-#### `ISS-16` — Painel de Governança/ETL, atualização do Diagrama de Arquitetura e Polimento UI/UX + A11y
+#### `ISS-16` — Painel de Governança/ETL, atualização do Diagrama de Arquitetura e Polimento UI/UX + A11y — **[CONCLUÍDO]**
 - **Prioridade:** `P2 - Médio` | **Labels:** `frontend`, `a11y`, `polish`
 - **Dependências:** `ISS-14`, `ISS-15`
-- **Contexto:** `ArchitectureDiagram.tsx` ainda mostra "Application (sem DTOs ainda)" e "Modelo IA (Stub / Groq Free a fazer)", e não há visibilidade na UI sobre os dados carregados por ETL nem sobre `etl_audit_log`.
+- **Contexto:** Implementado em `DataGovernancePanel.tsx`, `ArchitectureDiagram.tsx` atualizado e `index.css` com suporte WCAG AA.
 - **Tasks:**
-  - [ ] Criar aba/visão `DataGovernancePanel.tsx`: botões de sincronização CNES e carga ETL, contadores por tabela, visualizador da tabela `etl_audit_log` (registros rejeitados e motivos) e indicador do status do PostgreSQL.
-  - [ ] Atualizar `frontend/src/components/ArchitectureDiagram.tsx` para refletir a arquitetura final completa (React/Vite $\rightarrow$ FastAPI $\rightarrow$ Application + DTOs $\rightarrow$ Domain Ports/R1–R8 $\rightarrow$ PostgreSQL + ETL Staging + Groq/Fallback).
-  - [ ] Polimento visual em `frontend/src/index.css`: hierarquia tipográfica hospitalar, estados de carregamento (skeleton/spinner), empty states instrutivos, mensagens de erro amigáveis e responsividade mobile/desktop.
-  - [ ] Auditoria de Acessibilidade (WCAG AA): contraste de texto/badges, foco visível por teclado, `aria-live` para alertas renais e alertas de viés, `aria-label` nos controles e tabelas semânticas.
+  - [x] Criar aba/visão `DataGovernancePanel.tsx`: botões de sincronização CNES e carga ETL, contadores por tabela, visualizador da tabela `etl_audit_log` (registros rejeitados e motivos) e indicador do status do PostgreSQL.
+  - [x] Atualizar `frontend/src/components/ArchitectureDiagram.tsx` para refletir a arquitetura final completa (React/Vite $\rightarrow$ FastAPI $\rightarrow$ Application + DTOs $\rightarrow$ Domain Ports/R1–R8 $\rightarrow$ PostgreSQL + ETL Staging + Groq/Fallback).
+  - [x] Polimento visual em `frontend/src/index.css`: hierarquia tipográfica hospitalar, estados de carregamento (skeleton/spinner), empty states instrutivos, mensagens de erro amigáveis e responsividade mobile/desktop.
+  - [x] Auditoria de Acessibilidade (WCAG AA): contraste de texto/badges, foco visível por teclado, `aria-live` para alertas renais e alertas de viés, `aria-label` nos controles e tabelas semânticas.
 - **Critérios de Aceite:**
   - `npm run lint` (`oxlint`) e `npm run build` (`tsc -b && vite build`) passam com zero warnings/erros.
   - Navegação completa utilizável apenas via teclado e legível em telas pequenas e grandes.
@@ -289,13 +289,13 @@ flowchart LR
 - **Dependências:** `ISS-06`, `ISS-13`, `ISS-16`, `ISS-17`
 - **Contexto:** Itens 02(e) e 13(a) de `docs/entrega_3.pdf` exigem que o `.zip` contenha código da aplicação, DDL, script de carga e um `LEIAME` explicando como subir o banco, carregar os dados da fonte e rodar a aplicação numa máquina limpa — **sem incluir a base pública inteira no `.zip`**.
 - **Tasks:**
-  - [ ] Escrever `LEIAME.md` objetivo na raiz com instruções passo a passo:
-    - [ ] Pré-requisitos (`uv`, Node.js 20+, Docker / PostgreSQL 16).
-    - [ ] Configuração do `.env` e inicialização do PostgreSQL via `docker compose up -d`.
-    - [ ] Execução do script de carga pública (`scripts/carregar_dados.py`).
-    - [ ] Inicialização do backend (`run_api.py`), frontend (`npm run dev`) e execução dos testes (`pytest`).
-    - [ ] Roteiro de teste rápido das funções principais (`Spec 1`, `Spec 2`, `Spec 3`).
-  - [ ] Criar script `scripts/gerar_zip_entrega.py` que monta o `.zip` limpo excluindo `.git`, `.venv`, `node_modules`, `frontend/dist`, `.pytest_cache`, `.env` e arquivos brutos pesados (`data/raw/`), mantendo apenas código, `sql/`, `scripts/`, `frontend/src`, `pyproject.toml`, `uv.lock`, `Dockerfile.postgres`, `docker-compose.yml` e `LEIAME.md`.
+  - [x] Escrever `LEIAME.md` objetivo na raiz com instruções passo a passo:
+    - [x] Pré-requisitos (`uv`, Node.js 20+, Docker / PostgreSQL 16).
+    - [x] Configuração do `.env` e inicialização do PostgreSQL via `docker compose up -d`.
+    - [x] Execução do script de carga pública (`scripts/carregar_dados.py`).
+    - [x] Inicialização do backend (`run_api.py`), frontend (`npm run dev`) e execução dos testes (`pytest`).
+    - [x] Roteiro de teste rápido das funções principais (`Spec 1`, `Spec 2`, `Spec 3`).
+  - [x] Criar script `scripts/gerar_zip_entrega.py` que monta o `.zip` limpo excluindo `.git`, `.venv`, `node_modules`, `frontend/dist`, `.pytest_cache`, `.env` e arquivos brutos pesados (`data/raw/`), mantendo apenas código, `sql/`, `scripts/`, `frontend/src`, `pyproject.toml`, `uv.lock`, `Dockerfile.postgres`, `docker-compose.yml` e `LEIAME.md`.
   - [ ] Realizar **teste de máquina limpa**: descompactar o `.zip` em um diretório isolado `/tmp/teste_limpo`, seguir literalmente o `LEIAME.md` e validar carga + execução completa.
 - **Critérios de Aceite:**
   - `.zip` gerado com tamanho enxuto (sem base pública inteira nem `node_modules`/`.venv`).
@@ -322,8 +322,8 @@ flowchart LR
 ## 4. Checklist Final de "Estado Primoroso" (Definition of Done)
 
 - [x] **Arquitetura e Código:** Clean Architecture com Entidades/Value Objects/DTOs tipados, `R1–R8` validados no domínio e contratos fechados entre camadas.
-- [ ] **Dados e ETL:** 3 fontes públicas (CNES, ANVISA, MIMIC-IV Demo) passando por `stg_*` e `etl_audit_log`, respeitando 1FN (`paciente_alergia`) e 3FN (`catalogo_exame`).
+- [x] **Dados e ETL:** 3 fontes públicas (CNES, ANVISA, MIMIC-IV Demo) passando por `stg_*` e `etl_audit_log`, respeitando 1FN (`paciente_alergia`) e 3FN (`catalogo_exame`), com `scripts/carregar_dados.py` e `POST /api/etl/carregar`.
 - [x] **Catálogo Completo:** Todas as 10 funções (`FN-01`..`FN-10`) implementadas, com SOFA clínico determinístico, atomicidade em `FN-04`/`FN-06`/`FN-07` e execução nativa via `PostgresBancoService` + PL/pgSQL.
-- [ ] **IA Auditável:** Junta Multiagente integrada à Groq Free com fallback determinístico offline (`ISS-10`), sobre o motor de discordância (`> 60%`), garantia estrutural `R6`/`R7` e validação humana já implementados (`ISS-11`).
-- [ ] **API e Frontend:** FastAPI com `/docs` (pronto) e interface clínica React/TS responsiva, acessível (WCAG) e livre de outputs crus em JSON (`ISS-14`–`ISS-16`).
-- [ ] **Entrega 3 (IMD0401):** Relatório final PDF (com histórico + Itens 11–13), `LEIAME.md` validado em máquina limpa, `.zip` enxuto e slides PDF prontos para apresentação de 10 minutos.
+- [x] **IA Auditável:** Junta Multiagente integrada à Groq Free com fallback determinístico offline (`ISS-10`), sobre o motor de discordância (`> 60%`), garantia estrutural `R6`/`R7` e validação humana (`ISS-11`).
+- [x] **API e Frontend:** FastAPI com `/docs` e interface clínica React/TS responsiva, acessível (WCAG) e livre de outputs crus em JSON (`ISS-14`–`ISS-16`).
+- [ ] **Entrega 3 (IMD0401):** `LEIAME.md` e `scripts/gerar_zip_entrega.py` prontos; restam apenas os artefatos documentais finais (Relatório PDF com histórico + Itens 11–13, teste final em máquina limpa e slides PDF de 10 minutos).

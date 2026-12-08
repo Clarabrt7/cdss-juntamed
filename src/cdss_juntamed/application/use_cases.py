@@ -5,12 +5,14 @@ import json
 from typing import Any, Optional
 
 from cdss_juntamed.domain import (
+    AnvisaFontePort,
     BancoPort,
     BusinessRuleError,
     CoCnes,
     Crm,
     DomainError,
     FonteWebPort,
+    MimicFontePort,
     ModeloIAPort,
     MotivoAdmissao,
     NotFoundError,
@@ -54,12 +56,18 @@ class SincronizarCnesUseCase:
         self._banco = banco
         self._fonte_web = fonte_web
 
-    def executar(self) -> dict:
-        brutos = self._fonte_web.buscar_unidades_cnes()
+    def executar(self, modo: str = "web") -> dict:
+        try:
+            brutos = self._fonte_web.buscar_unidades_cnes(modo=modo)  # type: ignore[call-arg]
+        except TypeError:
+            brutos = self._fonte_web.buscar_unidades_cnes()
+
         validas: list[dict] = []
         rejeicoes: list[dict] = []
         for item in brutos:
             co_cnes = str(item.get("co_cnes") or "").strip()
+            if co_cnes.isdigit() and 1 <= len(co_cnes) < 7:
+                co_cnes = co_cnes.zfill(7)
             nome = (item.get("no_fantasia") or item.get("nome_razao_social") or "").strip()
             cod_mun = str(item.get("codigo_municipio") or "").strip() or None
             try:
@@ -76,13 +84,145 @@ class SincronizarCnesUseCase:
                         "motivo_rejeicao": str(exc),
                     }
                 )
-        if rejeicoes:
-            self._banco.registrar_auditoria_etl("CNES", rejeicoes)
-        salvas = self._banco.salvar_unidades(validas)
+
+        if not validas and modo != "demo":
+            try:
+                fallback_brutos = self._fonte_web.buscar_unidades_cnes(modo="demo")  # type: ignore[call-arg]
+            except TypeError:
+                fallback_brutos = []
+            for item in fallback_brutos:
+                try:
+                    unidade = UnidadeSaude(
+                        co_cnes=str(item.get("co_cnes") or "").strip(),
+                        no_fantasia=str(item.get("no_fantasia") or "").strip()[:200],
+                        codigo_municipio=str(item.get("codigo_municipio") or "").strip() or None,
+                    )
+                    validas.append(unidade.to_dict())
+                except DomainError:
+                    continue
+
+        medicos: list[dict] = []
+        lotacoes: list[dict] = []
+        if hasattr(self._fonte_web, "buscar_profissionais_cnes"):
+            medicos, lotacoes, rej_prof = self._fonte_web.buscar_profissionais_cnes(validas)
+            rejeicoes.extend(rej_prof)
+
+        self._banco.ingerir_lote_cnes_staging(
+            unidades=validas,
+            medicos=medicos,
+            lotacoes=lotacoes,
+            rejeicoes=rejeicoes,
+        )
         return SincronizacaoCnesOutputDTO(
-            unidades_salvas=salvas,
+            unidades_salvas=len(validas),
             rejeitadas=len(rejeicoes),
+            medicos_salvos=len(medicos),
+            lotacoes_salvas=len(lotacoes),
         ).to_dict()
+
+
+class CarregarDadosEtlUseCase:
+    """Orquestra a carga completa idempotente (CNES -> ANVISA -> MIMIC-IV -> SOFA FN-10)."""
+
+    def __init__(
+        self,
+        banco: BancoPort,
+        fonte_cnes: FonteWebPort,
+        fonte_anvisa: AnvisaFontePort,
+        fonte_mimic: MimicFontePort,
+    ) -> None:
+        self._banco = banco
+        self._sincronizar_cnes = SincronizarCnesUseCase(banco=banco, fonte_web=fonte_cnes)
+        self._fonte_anvisa = fonte_anvisa
+        self._fonte_mimic = fonte_mimic
+
+    def executar(
+        self,
+        modo: str = "auto",
+        baixar_fontes: bool = False,
+        limite_anvisa: int = 250,
+        limite_pacientes: int = 25,
+        limite_exames: int = 300,
+    ) -> dict:
+        modo_norm = (modo or "auto").strip().lower()
+        if modo_norm not in ("auto", "web", "local", "demo"):
+            raise ValidationError("modo ETL deve ser 'auto', 'web', 'local' ou 'demo'.")
+
+        modo_cnes = "demo" if modo_norm == "demo" else "web"
+        res_cnes = self._sincronizar_cnes.executar(modo=modo_cnes)
+
+        medicamentos, rej_anvisa = self._fonte_anvisa.carregar_medicamentos(
+            modo=modo_norm,
+            baixar_fontes=baixar_fontes,
+            limite=limite_anvisa,
+        )
+        res_anvisa = self._banco.ingerir_lote_anvisa_staging(
+            medicamentos=medicamentos,
+            rejeicoes=rej_anvisa,
+        )
+
+        corpo_clinico = self._banco.consultar_corpo_clinico(limite=100)
+        lotacoes_disponiveis = [
+            {"crm": item["crm"], "co_cnes": item["co_cnes"]}
+            for item in corpo_clinico
+        ]
+
+        pacientes, atendimentos, exames, rej_mimic = self._fonte_mimic.carregar_dados_clinicos(
+            lotacoes_disponiveis=lotacoes_disponiveis,
+            modo=modo_norm,
+            baixar_fontes=baixar_fontes,
+            limite_pacientes=limite_pacientes,
+            limite_exames=limite_exames,
+        )
+        res_mimic = self._banco.ingerir_lote_mimic_staging(
+            pacientes=pacientes,
+            atendimentos=atendimentos,
+            exames=exames,
+            rejeicoes=rej_mimic,
+        )
+
+        sofa_recalculados = 0
+        for atd in atendimentos:
+            try:
+                self._banco.calcular_escore_sofa(int(atd["hadm_id"]))
+                sofa_recalculados += 1
+            except DomainError:
+                continue
+
+        total_rejeicoes = (
+            int(res_cnes.get("rejeitadas", 0))
+            + int(res_anvisa.get("rejeitados", 0))
+            + int(res_mimic.get("rejeitados", 0))
+        )
+        return {
+            "modo": modo_norm,
+            "cnes": {
+                "fonte": "CNES",
+                "staging_inseridos": (
+                    res_cnes["unidades_salvas"]
+                    + res_cnes["medicos_salvos"]
+                    + res_cnes["lotacoes_salvas"]
+                ),
+                "promovidos": (
+                    res_cnes["unidades_salvas"]
+                    + res_cnes["medicos_salvos"]
+                    + res_cnes["lotacoes_salvas"]
+                ),
+                "rejeitados": res_cnes["rejeitadas"],
+                "detalhes": res_cnes,
+            },
+            "anvisa": res_anvisa,
+            "mimic": {
+                **res_mimic,
+                "detalhes": {
+                    "pacientes": len(pacientes),
+                    "atendimentos": len(atendimentos),
+                    "exames": len(exames),
+                },
+            },
+            "sofa_recalculados": sofa_recalculados,
+            "total_rejeicoes": total_rejeicoes,
+        }
 
 
 class ListarUnidadesUseCase:

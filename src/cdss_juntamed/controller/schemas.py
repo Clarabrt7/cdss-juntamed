@@ -210,6 +210,8 @@ class ListaUnidadesResponse(BaseModel):
 class SincronizacaoCnesResponse(BaseModel):
     unidades_salvas: int = Field(..., ge=0)
     rejeitadas: int = Field(..., ge=0)
+    medicos_salvos: int = Field(default=0, ge=0)
+    lotacoes_salvas: int = Field(default=0, ge=0)
 
 
 class CorpoClinicoItem(BaseModel):
@@ -318,3 +320,28 @@ class ListaDiretrizesResponse(BaseModel):
 
 class ListaAuditLogResponse(BaseModel):
     registros: list[EtlAuditLog]
+
+
+class CarregarEtlRequest(BaseModel):
+    modo: Literal["auto", "web", "local", "demo"] = Field(default="auto")
+    baixar_fontes: bool = Field(default=False)
+    limite_anvisa: int = Field(default=250, ge=1, le=2000)
+    limite_pacientes: int = Field(default=25, ge=1, le=200)
+    limite_exames: int = Field(default=300, ge=1, le=5000)
+
+
+class EtapaEtlResumo(BaseModel):
+    fonte: str
+    staging_inseridos: int = Field(..., ge=0)
+    promovidos: int = Field(..., ge=0)
+    rejeitados: int = Field(..., ge=0)
+    detalhes: dict | None = None
+
+
+class CarregarEtlResponse(BaseModel):
+    modo: str
+    cnes: EtapaEtlResumo
+    anvisa: EtapaEtlResumo
+    mimic: EtapaEtlResumo
+    sofa_recalculados: int = Field(..., ge=0)
+    total_rejeicoes: int = Field(..., ge=0)

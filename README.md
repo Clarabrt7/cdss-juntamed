@@ -19,7 +19,7 @@ Sistema de Suporte à Decisão Clínica e Auditoria Prescritiva com Junta Médic
 [ Domain ]       src/cdss_juntamed/domain/          (entities.py, value_objects.py, exceptions.py, clinical_scores.py, ports.py)
                  ▲
                  │ implementa contratos
-[ Services ]     src/cdss_juntamed/services/        (postgres_service.py, cnes_web_service.py, modelo_ia_service.py [stub])
+[ Services ]     src/cdss_juntamed/services/        (postgres_service.py, cnes_web_service.py, anvisa_etl_service.py, mimic_etl_service.py, modelo_ia_service.py [Groq + Fallback])
 ```
 
 - **Banco de Dados:** **PostgreSQL 16** (`sql/01..05` + Docker em `docker-compose.yml` e `Dockerfile.postgres`), acessado exclusivamente via `PostgresBancoService` (`psycopg` v3) atrás de `BancoPort` e `dependencies/container.py`.
@@ -77,14 +77,10 @@ npm run dev                # Abre em http://localhost:5173 (proxy automático pa
 
 ---
 
-## 4. O que Falta Implementar (Dividido para a Outra Pessoa + Entrega Final)
+## 4. O que Ainda Resta (Somente Artefatos Documentais da Entrega 3)
 
-1. **Modelo de IA (`ISS-10`):** substituir `ModeloIAServiceStub` em `src/cdss_juntamed/services/modelo_ia_service.py` por `GroqModeloIAService` + fallback determinístico offline seguindo o contrato de `ModeloIAPort` (já conectado ao `ConvocarJuntaUseCase`).
-2. **Dados Externos / ETL (`ISS-03` a `ISS-06`):**
-   - Evoluir `CnesWebService` para carregar profissionais (`medico` + `lota`) via `ingerir_lote_cnes_staging`.
-   - Criar `anvisa_etl_service.py` (via `ingerir_lote_anvisa_staging`) e `mimic_etl_service.py` (via `ingerir_lote_mimic_staging`).
-   - Criar `scripts/carregar_dados.py` e expor `POST /api/etl/carregar`.
-3. **Frontend Clínico Completo (`ISS-14` a `ISS-16`):** substituir o `JSON.stringify` de `frontend/src/App.tsx` por painéis clínicos dedicados (corpo clínico, paciente/alergias, SOFA, exames, prescrições com alerta renal, Junta Multiagente com medidor de discordância/CONITEC e auditoria ETL).
-4. **Entrega 3 IMD0401 (`ISS-19` a `ISS-22`):** revisão das Etapas 1–3 no PDF + redação da Etapa 4 (Itens 11–13), `LEIAME.md`, script de empacotamento `.zip` e slides em PDF (10 min).
+1. **Relatório Final em PDF (`ISS-19` e `ISS-20`):** revisão/histórico das Etapas 1–3, ERD Chen legível e redação da Etapa 4 (Itens 11–13).
+2. **Slides em PDF + Ensaio de 10 min (`ISS-22`):** apresentação e demonstração ao vivo.
+3. **Empacotamento Final (`ISS-21`):** executar `python scripts/gerar_zip_entrega.py` e validar `LEIAME.md` em pasta limpa.
 
-Para o detalhamento das tasks, consulte [TASKS_E_ISSUES.md](TASKS_E_ISSUES.md).
+Para o detalhamento completo, consulte [TASKS_E_ISSUES.md](TASKS_E_ISSUES.md) e [LEIAME.md](LEIAME.md).

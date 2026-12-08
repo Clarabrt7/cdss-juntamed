@@ -1,120 +1,386 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArchitectureDiagram } from './components/ArchitectureDiagram';
+import { ClinicianContextBar } from './components/ClinicianContextBar';
+import { CriticalLabsPanel } from './components/CriticalLabsPanel';
+import { DataGovernancePanel } from './components/DataGovernancePanel';
+import { MedicalBoardPanel } from './components/MedicalBoardPanel';
+import { PatientAdmissionPanel } from './components/PatientAdmissionPanel';
+import { PrescriptionPanel } from './components/PrescriptionPanel';
+import { SofaSeverityCard } from './components/SofaSeverityCard';
 import {
+  abrirAtendimento,
+  buscarDiretrizes,
+  calcularSofa,
+  carregarDadosEtl,
+  consultarCorpoClinico,
+  consultarDeliberacoesJunta,
+  consultarHistoricoPaciente,
   convocarJunta,
   getHealth,
+  listarAtendimentos,
+  listarAuditoriaEtl,
   listarExamesCriticos,
+  listarJuntasAtendimento,
+  listarMedicamentos,
+  listarPrescricoes,
   listarUnidades,
   prescreverMedicamento,
+  registrarExame,
   sincronizarCnes,
+  validarSessaoJunta,
 } from './services/apiClient';
-import type { ExameCritico, HealthResponse, PrescricaoResponse, UnidadeSaude } from './types/api';
+import type {
+  Atendimento,
+  CarregarEtlResponse,
+  CorpoClinicoItem,
+  DiretrizClinica,
+  EtlAuditLogItem,
+  ExameCritico,
+  HealthResponse,
+  HistoricoPacienteResponse,
+  Medicamento,
+  PrescricaoItem,
+  PrescricaoResponse,
+  SessaoJunta,
+  SessaoJuntaResponse,
+  SofaResponse,
+  UnidadeSaude,
+} from './types/api';
+
+type AbaAtiva = 'clinico' | 'junta' | 'governanca' | 'arquitetura';
 
 export function App() {
+  const [aba, setAba] = useState<AbaAtiva>('clinico');
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [unidades, setUnidades] = useState<UnidadeSaude[]>([]);
-  const [statusMsg, setStatusMsg] = useState<string>('Pronto para consultar a micro API.');
+  const [statusMsg, setStatusMsg] = useState<string>('Conectando à API FastAPI...');
   const [erroMsg, setErroMsg] = useState<string>('');
-  const [carregando, setCarregando] = useState<boolean>(false);
 
-  // Spec 1: Exames críticos
-  const [hadmExames, setHadmExames] = useState<string>('22595853');
-  const [exames, setExames] = useState<ExameCritico[] | null>(null);
+  // Catálogos e contexto global
+  const [unidades, setUnidades] = useState<UnidadeSaude[]>([]);
+  const [corpoClinico, setCorpoClinico] = useState<CorpoClinicoItem[]>([]);
+  const [clinicoAtivo, setClinicoAtivo] = useState<CorpoClinicoItem | null>(null);
+  const [atendimentos, setAtendimentos] = useState<Atendimento[]>([]);
+  const [hadmAtivo, setHadmAtivo] = useState<number | null>(null);
+  const [medicamentos, setMedicamentos] = useState<Medicamento[]>([]);
+  const [diretrizes, setDiretrizes] = useState<DiretrizClinica[]>([]);
+  const [auditoria, setAuditoria] = useState<EtlAuditLogItem[]>([]);
 
-  // Spec 3: Prescrição com alerta renal
-  const [hadmPresc, setHadmPresc] = useState<string>('22595853');
-  const [numRegistro, setNumRegistro] = useState<string>('DT102350892');
-  const [posologia, setPosologia] = useState<string>('1g IV a cada 12h');
-  const [resPrescricao, setResPrescricao] = useState<PrescricaoResponse | null>(null);
+  // Dados do atendimento selecionado
+  const [historico, setHistorico] = useState<HistoricoPacienteResponse | null>(null);
+  const [carregandoHistorico, setCarregandoHistorico] = useState(false);
+  const [apenasAnormais, setApenasAnormais] = useState(true);
+  const [exames, setExames] = useState<ExameCritico[]>([]);
+  const [carregandoExames, setCarregandoExames] = useState(false);
+  const [detalheSofa, setDetalheSofa] = useState<SofaResponse | null>(null);
+  const [calculandoSofa, setCalculandoSofa] = useState(false);
 
-  // Spec 2: Junta (stub IA)
-  const [hipotese, setHipotese] = useState<string>('Infecção urinária simples');
-  const [resJunta, setResJunta] = useState<string>('');
+  // Prescrições
+  const [prescricoes, setPrescricoes] = useState<PrescricaoItem[]>([]);
+  const [ultimaPrescricao, setUltimaPrescricao] = useState<PrescricaoResponse | null>(null);
+  const [prescrevendo, setPrescrevendo] = useState(false);
+
+  // Junta Multiagente
+  const [sessoesJunta, setSessoesJunta] = useState<SessaoJunta[]>([]);
+  const [sessaoDetalhada, setSessaoDetalhada] = useState<SessaoJuntaResponse | null>(null);
+  const [convocandoJunta, setConvocandoJunta] = useState(false);
+  const [validandoJunta, setValidandoJunta] = useState(false);
+
+  // ETL
+  const [executandoEtl, setExecutandoEtl] = useState(false);
+  const [ultimoResultadoEtl, setUltimoResultadoEtl] = useState<CarregarEtlResponse | null>(null);
+
+  const atendimentoAtivo = useMemo(
+    () => atendimentos.find((a) => a.hadm_id === hadmAtivo) ?? null,
+    [atendimentos, hadmAtivo],
+  );
+
+  const aplicarBaseInicial = useCallback(
+    (
+      h: HealthResponse,
+      un: UnidadeSaude[],
+      cc: CorpoClinicoItem[],
+      atds: Atendimento[],
+      meds: Medicamento[],
+      dirs: DiretrizClinica[],
+      aud: EtlAuditLogItem[],
+    ) => {
+      setHealth(h);
+      setUnidades(un);
+      setCorpoClinico(cc);
+      setClinicoAtivo((atual) => atual ?? cc[0] ?? null);
+      setAtendimentos(atds);
+      setHadmAtivo((atual) =>
+        atual && atds.some((a) => a.hadm_id === atual) ? atual : atds[0]?.hadm_id ?? null,
+      );
+      setMedicamentos(meds);
+      setDiretrizes(dirs);
+      setAuditoria(aud);
+      setErroMsg('');
+      setStatusMsg(
+        atds.length > 0
+          ? `Conectado ao ${h.db_backend.toUpperCase()} · ${atds.length} atendimento(s), ${meds.length} medicamento(s) e ${un.length} unidade(s) CNES.`
+          : `Conectado ao ${h.db_backend.toUpperCase()}. Banco clínico vazio — execute "Carga ETL Completa" na aba Governança.`,
+      );
+    },
+    [],
+  );
+
+  const carregarBaseInicial = useCallback(async () => {
+    try {
+      const [h, un, cc, atds, meds, dirs, aud] = await Promise.all([
+        getHealth(),
+        listarUnidades(50),
+        consultarCorpoClinico({ limite: 50 }),
+        listarAtendimentos(50),
+        listarMedicamentos(undefined, 100),
+        buscarDiretrizes(''),
+        listarAuditoriaEtl(undefined, 50),
+      ]);
+      aplicarBaseInicial(h, un, cc, atds, meds, dirs, aud);
+    } catch {
+      setErroMsg('API FastAPI offline. Execute "uv run python run_api.py" na raiz do projeto.');
+      setStatusMsg('Sem conexão com o backend.');
+    }
+  }, [aplicarBaseInicial]);
 
   useEffect(() => {
     let ativo = true;
-    Promise.all([getHealth(), listarUnidades(10)])
-      .then(([h, u]) => {
+    Promise.all([
+      getHealth(),
+      listarUnidades(50),
+      consultarCorpoClinico({ limite: 50 }),
+      listarAtendimentos(50),
+      listarMedicamentos(undefined, 100),
+      buscarDiretrizes(''),
+      listarAuditoriaEtl(undefined, 50),
+    ])
+      .then(([h, un, cc, atds, meds, dirs, aud]) => {
         if (!ativo) return;
-        setHealth(h);
-        setUnidades(u);
-        setErroMsg('');
-        setStatusMsg(`API conectada (${h.db_backend}). ${u.length} unidades carregadas do PostgreSQL.`);
+        aplicarBaseInicial(h, un, cc, atds, meds, dirs, aud);
       })
       .catch(() => {
         if (!ativo) return;
-        setErroMsg('Micro API offline. Execute "uv run python run_api.py" na raiz do projeto.');
+        setErroMsg('API FastAPI offline. Execute "uv run python run_api.py" na raiz do projeto.');
+        setStatusMsg('Sem conexão com o backend.');
       });
     return () => {
       ativo = false;
     };
-  }, []);
+  }, [aplicarBaseInicial]);
+
+  useEffect(() => {
+    if (!atendimentoAtivo) {
+      return;
+    }
+    let ativo = true;
+    const { subject_id, hadm_id } = atendimentoAtivo;
+    Promise.all([
+      consultarHistoricoPaciente(subject_id),
+      listarExamesCriticos(hadm_id, 50, apenasAnormais),
+      listarPrescricoes(hadm_id, 50),
+      listarJuntasAtendimento(hadm_id, 50),
+    ])
+      .then(([hist, exRes, prescs, juntas]) => {
+        if (!ativo) return;
+        setHistorico(hist);
+        setExames(exRes.ok ? (exRes.exames ?? []) : []);
+        setPrescricoes(prescs);
+        setSessoesJunta(juntas);
+        setCarregandoHistorico(false);
+        setCarregandoExames(false);
+      })
+      .catch((err) => {
+        if (!ativo) return;
+        setErroMsg(err instanceof Error ? err.message : 'Erro ao carregar dados do atendimento.');
+        setCarregandoHistorico(false);
+        setCarregandoExames(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [atendimentoAtivo, apenasAnormais]);
+
+  async function handleAbrirAtendimento(payload: {
+    subject_id: number;
+    crm: string;
+    co_cnes: string;
+    motivo_admissao: string;
+  }) {
+    setErroMsg('');
+    try {
+      const novo = await abrirAtendimento(payload);
+      const lista = await listarAtendimentos(50);
+      setAtendimentos(lista);
+      setHadmAtivo(novo.hadm_id);
+      setStatusMsg(`Atendimento #${novo.hadm_id} aberto para paciente #${novo.subject_id} (FN-02).`);
+    } catch (err) {
+      setErroMsg(err instanceof Error ? err.message : 'Falha ao abrir atendimento.');
+    }
+  }
+
+  async function handleRegistrarExame(payload: {
+    itemid: number;
+    item_name: string;
+    valuenum: number;
+    valueuom: string;
+  }) {
+    if (!atendimentoAtivo) return;
+    setErroMsg('');
+    try {
+      const res = await registrarExame(atendimentoAtivo.hadm_id, payload);
+      const exRes = await listarExamesCriticos(atendimentoAtivo.hadm_id, 50, apenasAnormais);
+      setExames(exRes.ok ? (exRes.exames ?? []) : []);
+      setStatusMsg(
+        `Exame #${res.seq_exame} registrado (${res.flag_anormal ? 'ANORMAL' : 'normal'}). Recalcule o SOFA para atualizar a gravidade.`,
+      );
+    } catch (err) {
+      setErroMsg(err instanceof Error ? err.message : 'Erro ao registrar exame.');
+    }
+  }
+
+  async function handleRecalcularSofa() {
+    if (!atendimentoAtivo) return;
+    setCalculandoSofa(true);
+    setErroMsg('');
+    try {
+      const res = await calcularSofa(atendimentoAtivo.hadm_id);
+      setDetalheSofa(res);
+      setAtendimentos((lista) =>
+        lista.map((a) =>
+          a.hadm_id === res.hadm_id ? { ...a, escore_sofa: res.escore_sofa } : a,
+        ),
+      );
+      setStatusMsg(
+        `SOFA recalculado para #${res.hadm_id}: ${res.escore_sofa}/24 (risco ${res.risco ?? 'atualizado'}).`,
+      );
+    } catch (err) {
+      setErroMsg(err instanceof Error ? err.message : 'Erro ao recalcular SOFA.');
+    } finally {
+      setCalculandoSofa(false);
+    }
+  }
+
+  async function handlePrescrever(numRegistro: string, posologia: string) {
+    if (!atendimentoAtivo) return;
+    setPrescrevendo(true);
+    setErroMsg('');
+    try {
+      const res = await prescreverMedicamento(atendimentoAtivo.hadm_id, numRegistro, posologia);
+      setUltimaPrescricao(res);
+      if (res.ok) {
+        const lista = await listarPrescricoes(atendimentoAtivo.hadm_id, 50);
+        setPrescricoes(lista);
+        setStatusMsg(
+          res.alerta_renal
+            ? `Prescrição gravada com ALERTA RENAL no atendimento #${atendimentoAtivo.hadm_id}.`
+            : `Prescrição gravada sem alerta renal no atendimento #${atendimentoAtivo.hadm_id}.`,
+        );
+      }
+    } catch (err) {
+      setErroMsg(err instanceof Error ? err.message : 'Erro ao emitir prescrição.');
+    } finally {
+      setPrescrevendo(false);
+    }
+  }
+
+  async function handleConvocarJunta(hipotese: string, agentesIds: number[]) {
+    if (!atendimentoAtivo) return;
+    setConvocandoJunta(true);
+    setErroMsg('');
+    try {
+      const res = await convocarJunta(atendimentoAtivo.hadm_id, hipotese, agentesIds);
+      setSessaoDetalhada(res);
+      const juntas = await listarJuntasAtendimento(atendimentoAtivo.hadm_id, 50);
+      setSessoesJunta(juntas);
+      setStatusMsg(
+        `Junta #${res.sessao.id_sessao} concluída (${res.pareceres.length} pareceres · discordância ${res.sessao.indice_discordancia.toFixed(1)}%).`,
+      );
+    } catch (err) {
+      setErroMsg(err instanceof Error ? err.message : 'Erro ao convocar Junta Multiagente.');
+    } finally {
+      setConvocandoJunta(false);
+    }
+  }
+
+  async function handleInspecionarSessao(idSessao: number) {
+    setErroMsg('');
+    try {
+      const res = await consultarDeliberacoesJunta(idSessao);
+      setSessaoDetalhada(res);
+    } catch (err) {
+      setErroMsg(err instanceof Error ? err.message : 'Erro ao carregar deliberações da sessão.');
+    }
+  }
+
+  async function handleValidarSessao(idSessao: number, crm?: string, observacao?: string) {
+    setValidandoJunta(true);
+    setErroMsg('');
+    try {
+      const atualizada = await validarSessaoJunta(idSessao, crm, observacao);
+      setSessaoDetalhada((prev) =>
+        prev && prev.sessao.id_sessao === idSessao ? { ...prev, sessao: atualizada } : prev,
+      );
+      if (atendimentoAtivo) {
+        const juntas = await listarJuntasAtendimento(atendimentoAtivo.hadm_id, 50);
+        setSessoesJunta(juntas);
+      }
+      setStatusMsg(`Sessão #${idSessao} validada pelo médico assistente.`);
+    } catch (err) {
+      setErroMsg(err instanceof Error ? err.message : 'Erro ao validar sessão da junta.');
+    } finally {
+      setValidandoJunta(false);
+    }
+  }
+
+  async function handleBuscarDiretrizes(termo: string) {
+    setErroMsg('');
+    try {
+      const lista = await buscarDiretrizes(termo);
+      setDiretrizes(lista);
+    } catch (err) {
+      setErroMsg(err instanceof Error ? err.message : 'Erro ao buscar diretrizes CONITEC.');
+    }
+  }
 
   async function handleSincronizarCnes() {
-    setCarregando(true);
+    setExecutandoEtl(true);
     setErroMsg('');
-    setStatusMsg('Consultando API Web OpenDataSUS/CNES e gravando no PostgreSQL...');
     try {
       const res = await sincronizarCnes();
-      const lista = await listarUnidades(10);
-      setUnidades(lista);
+      await carregarBaseInicial();
       setStatusMsg(
-        `Sincronização concluída: ${res.unidades_salvas} unidades salvas (${res.rejeitadas} rejeitadas).`,
+        `CNES sincronizado: ${res.unidades_salvas} unidades, ${res.medicos_salvos ?? 0} médicos (${res.rejeitadas} rejeições).`,
       );
     } catch (err) {
       setErroMsg(err instanceof Error ? err.message : 'Erro ao sincronizar CNES.');
     } finally {
-      setCarregando(false);
+      setExecutandoEtl(false);
     }
   }
 
-  async function handleBuscarExames(e: FormEvent) {
-    e.preventDefault();
+  async function handleCarregarEtlCompleto(modo: 'auto' | 'demo' | 'web') {
+    setExecutandoEtl(true);
     setErroMsg('');
-    const id = Number(hadmExames);
-    if (!Number.isInteger(id) || id <= 0) {
-      setErroMsg('Informe um hadm_id inteiro positivo.');
-      return;
-    }
     try {
-      const res = await listarExamesCriticos(id, 20);
-      if (!res.ok) {
-        setErroMsg(res.erro ?? 'Erro ao buscar exames.');
-        setExames([]);
-        return;
-      }
-      setExames(res.exames ?? []);
-      setStatusMsg(`Spec 1 consultada para hadm_id=${id}: ${(res.exames ?? []).length} exames críticos.`);
-    } catch {
-      setErroMsg('Falha de comunicação com a micro API.');
+      const res = await carregarDadosEtl({ modo, baixar_fontes: false });
+      setUltimoResultadoEtl(res);
+      await carregarBaseInicial();
+      setStatusMsg(
+        `Pipeline ETL (${res.modo}) concluído! SOFA recalculado em ${res.sofa_recalculados} atendimento(s) · ${res.total_rejeicoes} rejeição(ões) auditada(s).`,
+      );
+    } catch (err) {
+      setErroMsg(err instanceof Error ? err.message : 'Erro ao executar carga ETL.');
+    } finally {
+      setExecutandoEtl(false);
     }
   }
 
-  async function handlePrescrever(e: FormEvent) {
-    e.preventDefault();
-    setErroMsg('');
-    const id = Number(hadmPresc);
+  async function handleFiltrarAuditoria(fonte?: string) {
     try {
-      const res = await prescreverMedicamento(id, numRegistro, posologia);
-      setResPrescricao(res);
-      if (!res.ok) {
-        setErroMsg(res.erro ?? 'Prescrição recusada.');
-      } else {
-        setStatusMsg(`Prescrição gravada (alerta_renal=${String(res.alerta_renal)}).`);
-      }
-    } catch {
-      setErroMsg('Falha de comunicação ao prescrever.');
-    }
-  }
-
-  async function handleConvocarJunta(e: FormEvent) {
-    e.preventDefault();
-    setErroMsg('');
-    try {
-      const { status, payload } = await convocarJunta(Number(hadmExames) || 1, hipotese);
-      setResJunta(`HTTP ${status}: ${JSON.stringify(payload)}`);
-    } catch {
-      setErroMsg('Falha ao chamar endpoint da junta.');
+      const registros = await listarAuditoriaEtl(fonte, 50);
+      setAuditoria(registros);
+    } catch (err) {
+      setErroMsg(err instanceof Error ? err.message : 'Erro ao filtrar auditoria ETL.');
     }
   }
 
@@ -126,163 +392,173 @@ export function App() {
 
       <header className="topbar">
         <div>
-          <h1>CDSS-JuntaMed — Painel MVP</h1>
-          <p className="subtitle">Consumo da Micro API (Clean Architecture + PostgreSQL + CNES Web)</p>
+          <h1>CDSS-JuntaMed</h1>
+          <p className="subtitle">
+            Suporte à Decisão Clínica em UTI · Auditoria Renal · Junta Médica Multiagente (IMD0401 / UFRN)
+          </p>
         </div>
-        <div className="health-pill" aria-live="polite">
-          {health ? `API: ${health.status.toUpperCase()} (${health.db_backend})` : 'API: offline'}
+        <div className="topbar-right">
+          <div className={`health-pill ${health ? 'health-ok' : 'health-off'}`} aria-live="polite">
+            {health ? `PostgreSQL ativo · API ${health.status.toUpperCase()}` : 'API offline'}
+          </div>
+          {atendimentos.length === 0 && health && (
+            <button
+              type="button"
+              className="btn-primary btn-sm"
+              disabled={executandoEtl}
+              onClick={() => handleCarregarEtlCompleto('auto')}
+            >
+              {executandoEtl ? 'Carregando...' : 'Carregar Dados Públicos'}
+            </button>
+          )}
         </div>
       </header>
+
+      <ClinicianContextBar
+        corpoClinico={corpoClinico}
+        selecionado={clinicoAtivo}
+        onSelecionar={setClinicoAtivo}
+      />
+
+      <nav aria-label="Navegação principal do painel" className="tabs-bar" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={aba === 'clinico'}
+          className={`tab-btn ${aba === 'clinico' ? 'tab-active' : ''}`}
+          onClick={() => setAba('clinico')}
+        >
+          Painel Clínico UTI
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={aba === 'junta'}
+          className={`tab-btn ${aba === 'junta' ? 'tab-active' : ''}`}
+          onClick={() => setAba('junta')}
+        >
+          Junta Multiagente (Spec 2)
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={aba === 'governanca'}
+          className={`tab-btn ${aba === 'governanca' ? 'tab-active' : ''}`}
+          onClick={() => setAba('governanca')}
+        >
+          Governança &amp; ETL ({auditoria.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={aba === 'arquitetura'}
+          className={`tab-btn ${aba === 'arquitetura' ? 'tab-active' : ''}`}
+          onClick={() => setAba('arquitetura')}
+        >
+          Arquitetura
+        </button>
+      </nav>
 
       <main id="conteudo-principal" tabIndex={-1} className="stack">
         <div role="status" aria-live="polite" className="status-banner">
           {statusMsg}
         </div>
+
         {erroMsg && (
-          <div role="alert" className="error-banner">
+          <div role="alert" aria-live="assertive" className="error-banner">
             {erroMsg}
           </div>
         )}
 
-        <ArchitectureDiagram />
+        {aba === 'clinico' && (
+          <>
+            <div className="clinical-top-grid">
+              <PatientAdmissionPanel
+                atendimentos={atendimentos}
+                atendimentoAtivo={atendimentoAtivo}
+                historico={historico}
+                clinicoAtivo={clinicoAtivo}
+                carregandoHistorico={carregandoHistorico}
+                onSelecionarAtendimento={(id) => {
+                  setHadmAtivo(id);
+                  setDetalheSofa(null);
+                  setUltimaPrescricao(null);
+                  setSessaoDetalhada(null);
+                  setCarregandoHistorico(true);
+                  setCarregandoExames(true);
+                }}
+                onAbrirAtendimento={handleAbrirAtendimento}
+              />
 
-        <section aria-labelledby="cnes-titulo" className="card">
-          <div className="section-head">
-            <div>
-              <h2 id="cnes-titulo">1. Dados Web (OpenDataSUS / CNES) no PostgreSQL</h2>
-              <p className="hint">
-                Consome diretamente a API pública do CNES sem download manual e persiste em <code>unidade_saude</code>.
-              </p>
-            </div>
-            <button type="button" onClick={handleSincronizarCnes} disabled={carregando} className="btn-primary">
-              {carregando ? 'Sincronizando...' : 'Sincronizar CNES Web'}
-            </button>
-          </div>
-
-          <div tabIndex={0} role="region" aria-labelledby="unidades-caption" className="table-wrapper">
-            <table>
-              <caption id="unidades-caption">Unidades de saúde armazenadas no banco PostgreSQL</caption>
-              <thead>
-                <tr>
-                  <th scope="col">CO_CNES</th>
-                  <th scope="col">Nome Fantasia</th>
-                  <th scope="col">Município</th>
-                </tr>
-              </thead>
-              <tbody>
-                {unidades.length === 0 ? (
-                  <tr>
-                    <td colSpan={3}>Nenhuma unidade carregada ainda. Clique em "Sincronizar CNES Web".</td>
-                  </tr>
-                ) : (
-                  unidades.map((u) => (
-                    <tr key={u.co_cnes}>
-                      <th scope="row">{u.co_cnes}</th>
-                      <td>{u.no_fantasia}</td>
-                      <td>{u.codigo_municipio ?? '—'}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <div className="grid-two">
-          <section aria-labelledby="spec1-titulo" className="card">
-            <h2 id="spec1-titulo">2. Spec 1 — Exames Críticos</h2>
-            <form onSubmit={handleBuscarExames} className="form-stack">
-              <div className="field">
-                <label htmlFor="hadm-exames">ID do Atendimento (hadm_id)</label>
-                <span id="hadm-exames-hint" className="hint">
-                  Lê <code>exame_clinico</code> + <code>catalogo_exame</code> ordenados por <code>charttime DESC</code>.
-                </span>
-                <input
-                  id="hadm-exames"
-                  type="text"
-                  inputMode="numeric"
-                  aria-describedby="hadm-exames-hint"
-                  value={hadmExames}
-                  onChange={(e) => setHadmExames(e.target.value)}
-                  required
-                />
-              </div>
-              <button type="submit" className="btn-secondary">Consultar Exames Críticos</button>
-            </form>
-
-            {exames !== null && (
-              <p className="result-box">
-                {exames.length === 0
-                  ? 'Nenhum exame crítico cadastrado para este atendimento no PostgreSQL atual.'
-                  : JSON.stringify(exames, null, 2)}
-              </p>
-            )}
-          </section>
-
-          <section aria-labelledby="spec3-titulo" className="card">
-            <h2 id="spec3-titulo">3. Spec 3 — Prescrição com Alerta Renal</h2>
-            <form onSubmit={handlePrescrever} className="form-stack">
-              <div className="field">
-                <label htmlFor="hadm-presc">ID do Atendimento (hadm_id)</label>
-                <input
-                  id="hadm-presc"
-                  type="text"
-                  inputMode="numeric"
-                  value={hadmPresc}
-                  onChange={(e) => setHadmPresc(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="num-reg">Registro ANVISA</label>
-                <input
-                  id="num-reg"
-                  type="text"
-                  value={numRegistro}
-                  onChange={(e) => setNumRegistro(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="posologia">Posologia</label>
-                <input
-                  id="posologia"
-                  type="text"
-                  value={posologia}
-                  onChange={(e) => setPosologia(e.target.value)}
-                  required
-                />
-              </div>
-              <button type="submit" className="btn-secondary">Testar Prescrição (R8)</button>
-            </form>
-
-            {resPrescricao && (
-              <pre className="result-box">{JSON.stringify(resPrescricao, null, 2)}</pre>
-            )}
-          </section>
-        </div>
-
-        <section aria-labelledby="spec2-titulo" className="card">
-          <h2 id="spec2-titulo">4. Spec 2 — Junta Médica (Stub do Modelo IA)</h2>
-          <form onSubmit={handleConvocarJunta} className="form-inline">
-            <div className="field grow">
-              <label htmlFor="hipotese">Hipótese Inicial do Médico</label>
-              <input
-                id="hipotese"
-                type="text"
-                value={hipotese}
-                onChange={(e) => setHipotese(e.target.value)}
-                required
+              <SofaSeverityCard
+                hadmId={atendimentoAtivo?.hadm_id ?? null}
+                escoreAtual={atendimentoAtivo?.escore_sofa ?? 0}
+                detalheSofa={detalheSofa}
+                calculando={calculandoSofa}
+                onRecalcular={handleRecalcularSofa}
               />
             </div>
-            <button type="submit" className="btn-secondary">Testar Stub da Junta</button>
-          </form>
-          {resJunta && <pre className="result-box">{resJunta}</pre>}
-        </section>
+
+            <CriticalLabsPanel
+              hadmId={atendimentoAtivo?.hadm_id ?? null}
+              exames={exames}
+              apenasAnormais={apenasAnormais}
+              carregando={carregandoExames}
+              onToggleApenasAnormais={setApenasAnormais}
+              onRegistrarExame={handleRegistrarExame}
+            />
+
+            <PrescriptionPanel
+              hadmId={atendimentoAtivo?.hadm_id ?? null}
+              medicamentos={medicamentos}
+              prescricoes={prescricoes}
+              ultimaResposta={ultimaPrescricao}
+              prescrevendo={prescrevendo}
+              onPrescrever={handlePrescrever}
+            />
+          </>
+        )}
+
+        {aba === 'junta' && (
+          <MedicalBoardPanel
+            hadmId={atendimentoAtivo?.hadm_id ?? null}
+            clinicoAtivo={clinicoAtivo}
+            sessoesAnteriores={sessoesJunta}
+            sessaoDetalhada={sessaoDetalhada}
+            diretrizes={diretrizes}
+            convocando={convocandoJunta}
+            validando={validandoJunta}
+            onConvocar={handleConvocarJunta}
+            onInspecionarSessao={handleInspecionarSessao}
+            onValidarSessao={handleValidarSessao}
+            onBuscarDiretrizes={handleBuscarDiretrizes}
+          />
+        )}
+
+        {aba === 'governanca' && (
+          <DataGovernancePanel
+            health={health}
+            unidades={unidades}
+            auditoria={auditoria}
+            totais={{
+              unidades: unidades.length,
+              medicos: corpoClinico.length,
+              atendimentos: atendimentos.length,
+              medicamentos: medicamentos.length,
+            }}
+            executandoEtl={executandoEtl}
+            ultimoResultadoEtl={ultimoResultadoEtl}
+            onSincronizarCnes={handleSincronizarCnes}
+            onCarregarEtlCompleto={handleCarregarEtlCompleto}
+            onFiltrarAuditoria={handleFiltrarAuditoria}
+          />
+        )}
+
+        {aba === 'arquitetura' && <ArchitectureDiagram />}
       </main>
 
       <footer className="footer">
-        CDSS-JuntaMed · IMD0401 UFRN · Ambiente gerenciável via <code>uv</code>
+        CDSS-JuntaMed · IMD0401 Banco de Dados (UFRN) · PostgreSQL 16 + FastAPI + React/TypeScript
       </footer>
     </div>
   );

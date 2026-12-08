@@ -1,77 +1,80 @@
 export function ArchitectureDiagram() {
   return (
     <section aria-labelledby="arquitetura-titulo" className="card">
-      <h2 id="arquitetura-titulo">Desenho do que está feito (Clean Architecture + MVP)</h2>
+      <h2 id="arquitetura-titulo">Arquitetura Completa — CDSS-JuntaMed (Clean Architecture)</h2>
       <p className="hint">
-        Fluxo atual conectado do frontend Vite/React até a API CNES Web e o banco PostgreSQL (3FN),
-        deixando o modelo de IA (Groq), ETL completo e evolução do frontend prontos para implementação.
+        Fluxo ponta a ponta: painel clínico React/TypeScript → FastAPI (Pydantic v2) → Application (DTOs e
+        Use Cases FN-01..FN-10) → Domain (Ports, SOFA e Regras R1–R8) → Services (PostgreSQL 16 em 3FN,
+        ETL Staging CNES/ANVISA/MIMIC-IV e Junta IA Groq + Fallback Determinístico).
       </p>
 
       <figure className="diagram-box">
         <svg
           role="img"
-          aria-label="Diagrama da arquitetura atual do CDSS-JuntaMed"
-          viewBox="0 0 860 250"
+          aria-label="Diagrama da arquitetura final do CDSS-JuntaMed"
+          viewBox="0 0 880 260"
           className="diagram-svg"
         >
           <title>
-            Frontend React Vite consome API FastAPI no Controller, que chama Application, Domain Ports e Services (PostgreSQL, CNES Web e Stub IA)
+            Frontend React Vite consome API FastAPI no Controller, que chama Application com DTOs, Domain Ports R1-R8 e Services (PostgreSQL 16, ETL Staging e Groq LLM + Fallback)
           </title>
 
           {/* Frontend */}
-          <rect x="16" y="75" width="145" height="90" rx="10" className="node node-done" />
-          <text x="88" y="108" textAnchor="middle" className="node-title">Frontend Vite</text>
-          <text x="88" y="128" textAnchor="middle" className="node-sub">React + TypeScript</text>
-          <text x="88" y="148" textAnchor="middle" className="node-badge">Feito</text>
+          <rect x="14" y="78" width="146" height="96" rx="10" className="node node-done" />
+          <text x="87" y="108" textAnchor="middle" className="node-title">Frontend Clínico</text>
+          <text x="87" y="128" textAnchor="middle" className="node-sub">React + TS (Vite)</text>
+          <text x="87" y="146" textAnchor="middle" className="node-sub">WCAG AA · UTI</text>
+          <text x="87" y="164" textAnchor="middle" className="node-badge">Ativo</text>
 
-          <line x1="161" y1="120" x2="195" y2="120" className="arrow" />
+          <line x1="160" y1="126" x2="192" y2="126" className="arrow" />
 
           {/* Controller + Dependencies */}
-          <rect x="195" y="60" width="150" height="120" rx="10" className="node node-done" />
-          <text x="270" y="92" textAnchor="middle" className="node-title">Controller</text>
-          <text x="270" y="112" textAnchor="middle" className="node-sub">FastAPI HTTP</text>
-          <text x="270" y="132" textAnchor="middle" className="node-sub">+ Dependencies</text>
-          <text x="270" y="156" textAnchor="middle" className="node-badge">Base pronta</text>
+          <rect x="192" y="64" width="152" height="124" rx="10" className="node node-done" />
+          <text x="268" y="96" textAnchor="middle" className="node-title">Controller</text>
+          <text x="268" y="116" textAnchor="middle" className="node-sub">FastAPI + Pydantic v2</text>
+          <text x="268" y="134" textAnchor="middle" className="node-sub">OpenAPI /docs + DI</text>
+          <text x="268" y="160" textAnchor="middle" className="node-badge">Ativo</text>
 
-          <line x1="345" y1="120" x2="379" y2="120" className="arrow" />
+          <line x1="344" y1="126" x2="376" y2="126" className="arrow" />
 
           {/* Application */}
-          <rect x="379" y="65" width="140" height="110" rx="10" className="node node-done" />
-          <text x="449" y="98" textAnchor="middle" className="node-title">Application</text>
-          <text x="449" y="118" textAnchor="middle" className="node-sub">Use Cases base</text>
-          <text x="449" y="138" textAnchor="middle" className="node-sub">Use Cases + DTOs</text>
-          <text x="449" y="158" textAnchor="middle" className="node-badge">Pronto</text>
+          <rect x="376" y="68" width="144" height="116" rx="10" className="node node-done" />
+          <text x="448" y="98" textAnchor="middle" className="node-title">Application</text>
+          <text x="448" y="118" textAnchor="middle" className="node-sub">Use Cases FN-01..10</text>
+          <text x="448" y="136" textAnchor="middle" className="node-sub">+ DTOs + ETL Flow</text>
+          <text x="448" y="160" textAnchor="middle" className="node-badge">Ativo</text>
 
-          <line x1="519" y1="120" x2="553" y2="120" className="arrow" />
+          <line x1="520" y1="126" x2="552" y2="126" className="arrow" />
 
           {/* Domain */}
-          <rect x="553" y="75" width="115" height="90" rx="10" className="node node-done" />
-          <text x="610" y="106" textAnchor="middle" className="node-title">Domain</text>
-          <text x="610" y="126" textAnchor="middle" className="node-sub">Entidades / R1-R8</text>
-          <text x="610" y="148" textAnchor="middle" className="node-badge">Pronto</text>
+          <rect x="552" y="72" width="124" height="108" rx="10" className="node node-done" />
+          <text x="614" y="102" textAnchor="middle" className="node-title">Domain</text>
+          <text x="614" y="122" textAnchor="middle" className="node-sub">Entidades · VOs</text>
+          <text x="614" y="140" textAnchor="middle" className="node-sub">SOFA · Regras R1–R8</text>
+          <text x="614" y="162" textAnchor="middle" className="node-badge">Ativo</text>
 
           {/* Services branches */}
-          <line x1="668" y1="95" x2="704" y2="45" className="arrow" />
-          <line x1="668" y1="120" x2="704" y2="120" className="arrow" />
-          <line x1="668" y1="145" x2="704" y2="195" className="arrow" />
+          <line x1="676" y1="98" x2="710" y2="45" className="arrow" />
+          <line x1="676" y1="126" x2="710" y2="126" className="arrow" />
+          <line x1="676" y1="154" x2="710" y2="207" className="arrow" />
 
           {/* PostgreSQL */}
-          <rect x="704" y="16" width="140" height="58" rx="8" className="node node-done" />
-          <text x="774" y="40" textAnchor="middle" className="node-title">PostgreSQL (3FN)</text>
-          <text x="774" y="58" textAnchor="middle" className="node-sub">Docker / PL/pgSQL</text>
+          <rect x="710" y="14" width="156" height="62" rx="8" className="node node-done" />
+          <text x="788" y="38" textAnchor="middle" className="node-title">PostgreSQL 16 (3FN)</text>
+          <text x="788" y="58" textAnchor="middle" className="node-sub">Docker · PL/pgSQL · ACID</text>
 
-          {/* CNES Web */}
-          <rect x="704" y="91" width="140" height="58" rx="8" className="node node-done" />
-          <text x="774" y="115" textAnchor="middle" className="node-title">CNES Web API</text>
-          <text x="774" y="133" textAnchor="middle" className="node-sub">Consumo ao vivo</text>
+          {/* ETL Staging */}
+          <rect x="710" y="95" width="156" height="62" rx="8" className="node node-done" />
+          <text x="788" y="119" textAnchor="middle" className="node-title">ETL Duplo Estágio</text>
+          <text x="788" y="139" textAnchor="middle" className="node-sub">CNES · ANVISA · MIMIC-IV</text>
 
-          {/* Stub IA */}
-          <rect x="704" y="166" width="140" height="58" rx="8" className="node node-pending" />
-          <text x="774" y="190" textAnchor="middle" className="node-title">Modelo IA (Stub)</text>
-          <text x="774" y="208" textAnchor="middle" className="node-sub">Groq Free a fazer</text>
+          {/* Groq IA + Fallback */}
+          <rect x="710" y="176" width="156" height="62" rx="8" className="node node-done" />
+          <text x="788" y="200" textAnchor="middle" className="node-title">Junta IA Multiagente</text>
+          <text x="788" y="220" textAnchor="middle" className="node-sub">Groq LLM + Fallback</text>
         </svg>
         <figcaption className="diagram-caption">
-          Camadas em verde estão ativas e integradas; o bloco tracejado representa o gancho para o seu modelo de IA.
+          Todas as camadas da Clean Architecture estão integradas e ativas sobre o banco relacional PostgreSQL 16.
         </figcaption>
       </figure>
     </section>

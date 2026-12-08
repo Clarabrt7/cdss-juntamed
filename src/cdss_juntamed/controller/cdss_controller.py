@@ -6,6 +6,7 @@ from cdss_juntamed.application import (
     AbrirAtendimentoUseCase,
     BuscarDiretrizesUseCase,
     CalcularSofaUseCase,
+    CarregarDadosEtlUseCase,
     ConsultarCorpoClinicoUseCase,
     ConsultarDeliberacoesJuntaUseCase,
     ConsultarHistoricoPacienteUseCase,
@@ -47,6 +48,7 @@ class CdssController:
         validar_junta_uc: Optional[ValidarSessaoJuntaUseCase] = None,
         buscar_diretrizes_uc: Optional[BuscarDiretrizesUseCase] = None,
         auditoria_etl_uc: Optional[ListarAuditoriaEtlUseCase] = None,
+        carregar_etl_uc: Optional[CarregarDadosEtlUseCase] = None,
     ) -> None:
         self._sincronizar_uc = sincronizar_uc
         self._listar_unidades_uc = listar_unidades_uc
@@ -68,6 +70,7 @@ class CdssController:
         self._validar_junta_uc = validar_junta_uc
         self._buscar_diretrizes_uc = buscar_diretrizes_uc
         self._auditoria_etl_uc = auditoria_etl_uc
+        self._carregar_etl_uc = carregar_etl_uc
 
     @staticmethod
     def _exigir_uc(uc: object, nome: str):
@@ -185,6 +188,23 @@ class CdssController:
     ) -> list[dict]:
         uc = self._exigir_uc(self._auditoria_etl_uc, "auditoria_etl_uc")
         return uc.executar(fonte=fonte, limite=limite)
+
+    def carregar_dados_etl(
+        self,
+        modo: str = "auto",
+        baixar_fontes: bool = False,
+        limite_anvisa: int = 250,
+        limite_pacientes: int = 25,
+        limite_exames: int = 300,
+    ) -> dict:
+        uc = self._exigir_uc(self._carregar_etl_uc, "carregar_etl_uc")
+        return uc.executar(
+            modo=modo,
+            baixar_fontes=baixar_fontes,
+            limite_anvisa=limite_anvisa,
+            limite_pacientes=limite_pacientes,
+            limite_exames=limite_exames,
+        )
 
     def prescrever(self, hadm_id: int, num_registro: str, posologia: str) -> dict:
         try:

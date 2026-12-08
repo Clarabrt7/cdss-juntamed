@@ -9,6 +9,8 @@ from typing import Any, Optional
 class SincronizacaoCnesOutputDTO:
     unidades_salvas: int
     rejeitadas: int
+    medicos_salvos: int = 0
+    lotacoes_salvas: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

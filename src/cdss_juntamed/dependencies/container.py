@@ -7,6 +7,7 @@ from cdss_juntamed.application import (
     AbrirAtendimentoUseCase,
     BuscarDiretrizesUseCase,
     CalcularSofaUseCase,
+    CarregarDadosEtlUseCase,
     ConsultarCorpoClinicoUseCase,
     ConsultarDeliberacoesJuntaUseCase,
     ConsultarHistoricoPacienteUseCase,
@@ -25,7 +26,13 @@ from cdss_juntamed.application import (
 )
 from cdss_juntamed.controller import CdssController
 from cdss_juntamed.domain import BancoPort
-from cdss_juntamed.services import CnesWebService, ModeloIAServiceStub, PostgresBancoService
+from cdss_juntamed.services import (
+    AnvisaEtlService,
+    CnesWebService,
+    GroqModeloIAService,
+    MimicEtlService,
+    PostgresBancoService,
+)
 
 
 def _carregar_env(raiz: Path) -> None:
@@ -61,7 +68,12 @@ def criar_banco(raiz: Path) -> tuple[str, BancoPort]:
     return "postgres", banco
 
 
-def build_controller(base_dir: Path | None = None) -> CdssController:
+def _resolver_caminho(raiz: Path, valor_env: str, padrao_relativo: str) -> Path:
+    caminho = Path(valor_env.strip() or padrao_relativo)
+    return caminho if caminho.is_absolute() else raiz / caminho
+
+
+def build_controller(base_dir: Path | None = None, limite_cnes: int | None = None) -> CdssController:
     raiz = base_dir or Path(__file__).resolve().parents[3]
     _carregar_env(raiz)
 
@@ -70,9 +82,26 @@ def build_controller(base_dir: Path | None = None) -> CdssController:
         api_url=os.getenv("CNES_API_URL", "https://apidadosabertos.saude.gov.br/cnes/estabelecimentos"),
         codigo_uf=os.getenv("CNES_CODIGO_UF", "24"),
         codigo_municipio=os.getenv("CNES_CODIGO_MUNICIPIO", "240810"),
-        limit=int(os.getenv("CNES_LIMIT", "10")),
+        limit=limite_cnes or int(os.getenv("CNES_LIMIT", "10")),
     )
-    modelo_ia = ModeloIAServiceStub()
+    fonte_anvisa = AnvisaEtlService(
+        csv_path=_resolver_caminho(
+            raiz,
+            os.getenv("ANVISA_CSV_PATH", ""),
+            "data/raw/anvisa_medicamentos.csv",
+        ),
+    )
+    fonte_mimic = MimicEtlService(
+        mimic_dir=_resolver_caminho(
+            raiz,
+            os.getenv("MIMIC_DIR_PATH", ""),
+            "data/raw/mimic-iv-demo",
+        ),
+    )
+    modelo_ia = GroqModeloIAService(
+        api_key=os.getenv("GROQ_API_KEY", ""),
+        model=os.getenv("GROQ_MODEL", "llama-3.1-8b-instant"),
+    )
 
     return CdssController(
         sincronizar_uc=SincronizarCnesUseCase(banco=banco, fonte_web=fonte_web),
@@ -94,4 +123,10 @@ def build_controller(base_dir: Path | None = None) -> CdssController:
         validar_junta_uc=ValidarSessaoJuntaUseCase(banco=banco),
         buscar_diretrizes_uc=BuscarDiretrizesUseCase(banco=banco),
         auditoria_etl_uc=ListarAuditoriaEtlUseCase(banco=banco),
+        carregar_etl_uc=CarregarDadosEtlUseCase(
+            banco=banco,
+            fonte_cnes=fonte_web,
+            fonte_anvisa=fonte_anvisa,
+            fonte_mimic=fonte_mimic,
+        ),
     )

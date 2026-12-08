@@ -13,6 +13,7 @@ from .use_cases import (
     AbrirAtendimentoUseCase,
     BuscarDiretrizesUseCase,
     CalcularSofaUseCase,
+    CarregarDadosEtlUseCase,
     ConsultarCorpoClinicoUseCase,
     ConsultarDeliberacoesJuntaUseCase,
     ConsultarHistoricoPacienteUseCase,
@@ -56,6 +57,7 @@ __all__ = [
     "ConsultarDeliberacoesJuntaUseCase",
     "ValidarSessaoJuntaUseCase",
     "BuscarDiretrizesUseCase",
+    "CarregarDadosEtlUseCase",
     "ListarAuditoriaEtlUseCase",
     "PrescreverComAlertaUseCase",
 ]

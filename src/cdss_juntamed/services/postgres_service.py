@@ -191,6 +191,7 @@ class PostgresBancoService:
                 dbname=dbname,
                 user=user,
                 password=password,
+                connect_timeout=5,
             )
         self._sql_dir = sql_dir
 

@@ -108,9 +108,36 @@ class BancoPort(Protocol):
 
 
 class FonteWebPort(Protocol):
-    """Contrato para consumo de dados web sem download."""
+    """Contrato para consumo de dados web sem download (OpenDataSUS/CNES)."""
 
     def buscar_unidades_cnes(self) -> list[dict]: ...
+    def buscar_profissionais_cnes(
+        self, unidades: list[dict]
+    ) -> tuple[list[dict], list[dict], list[dict]]: ...
+
+
+class AnvisaFontePort(Protocol):
+    """Contrato para extração e normalização do catálogo de medicamentos ANVISA."""
+
+    def carregar_medicamentos(
+        self,
+        modo: str = "auto",
+        baixar_fontes: bool = False,
+        limite: int = 250,
+    ) -> tuple[list[dict], list[dict]]: ...
+
+
+class MimicFontePort(Protocol):
+    """Contrato para extração e sanitização clínica MIMIC-IV Demo."""
+
+    def carregar_dados_clinicos(
+        self,
+        lotacoes_disponiveis: list[dict],
+        modo: str = "auto",
+        baixar_fontes: bool = False,
+        limite_pacientes: int = 25,
+        limite_exames: int = 300,
+    ) -> tuple[list[dict], list[dict], list[dict], list[dict]]: ...
 
 
 class ModeloIAPort(Protocol):
@@ -135,5 +162,7 @@ __all__ = [
     "ConflictError",
     "BancoPort",
     "FonteWebPort",
+    "AnvisaFontePort",
+    "MimicFontePort",
     "ModeloIAPort",
 ]

@@ -13,6 +13,8 @@ import uvicorn
 from cdss_juntamed.controller.cdss_controller import CdssController
 from cdss_juntamed.controller.schemas import (
     Atendimento,
+    CarregarEtlRequest,
+    CarregarEtlResponse,
     CriarAtendimento,
     CriarExameClinico,
     CriarPrescricao,
@@ -415,8 +417,26 @@ def criar_app(controller: CdssController) -> FastAPI:
         return {"diretrizes": controller.buscar_diretrizes(termo=termo)}
 
     # -----------------------------------------------------------------------
-    # Auditoria ETL
+    # Auditoria ETL e Carga Completa
     # -----------------------------------------------------------------------
+
+    @app.post(
+        "/api/etl/carregar",
+        tags=["Auditoria ETL"],
+        status_code=status.HTTP_200_OK,
+        response_model=CarregarEtlResponse,
+    )
+    def carregar_dados_etl(
+        body: Optional[CarregarEtlRequest] = Body(default=None),
+    ) -> dict:
+        req = body or CarregarEtlRequest()
+        return controller.carregar_dados_etl(
+            modo=req.modo,
+            baixar_fontes=req.baixar_fontes,
+            limite_anvisa=req.limite_anvisa,
+            limite_pacientes=req.limite_pacientes,
+            limite_exames=req.limite_exames,
+        )
 
     @app.get(
         "/api/etl/auditoria",
